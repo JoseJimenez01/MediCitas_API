@@ -2,68 +2,165 @@ using System.ComponentModel.DataAnnotations;
 
 namespace Project_Restaurant_API.MediCitas;
 
-public sealed record ClinicaInput(
-    [property: Required, StringLength(32, MinimumLength = 1)] string Nombre,
-    [property: Required, StringLength(32, MinimumLength = 1)] string Identificador,
-    [property: Required, StringLength(32, MinimumLength = 1)] string ZonaHoraria,
-    Guid AdministradorIdentidad = default,
-    [property: Required, StringLength(128, MinimumLength = 1)] string NombreAdministrador = "",
-    [property: StringLength(32)] string? CorreoAdministrador = null,
-    [property: StringLength(80)] string? AdministradorNombreUsuario = null,
-    [property: StringLength(200)] string? AdministradorPassword = null);
+public sealed record ClinicaInput
+{
+    [Required, StringLength(32, MinimumLength = 1)]
+    public string Nombre { get; init; } = "";
 
-public sealed record UsuarioInput(
-    Guid Identidad = default,
-    [property: Required, StringLength(128, MinimumLength = 1)] string Nombre = "",
-    [property: Required, RegularExpression("^(clinic-admin|reception|professional)$")] string Rol = "reception",
-    bool Activo = true,
-    [property: StringLength(32)] string? Correo = null,
-    [property: StringLength(80)] string? NombreUsuario = null,
-    [property: StringLength(200)] string? Password = null);
+    [Required, StringLength(32, MinimumLength = 1)]
+    public string Identificador { get; init; } = "";
 
-public sealed record ServicioInput(
-    [property: Required, StringLength(16, MinimumLength = 1)] string Nombre,
-    [property: Range(5, 480)] int DuracionMinutos,
-    [property: StringLength(32)] string? Especialidad = null,
-    int? IdEspecialidad = null,
-    bool Activo = true);
+    [Required, StringLength(32, MinimumLength = 1)]
+    public string ZonaHoraria { get; init; } = "";
 
-public sealed record ProfesionalInput(
-    [property: Range(1, int.MaxValue)] int UsuarioId,
-    [property: StringLength(128)] string? Nombre = null,
-    [property: StringLength(32)] string? Especialidad = null,
-    int? IdEspecialidad = null,
-    int[]? Servicios = null);
+    public Guid AdministradorIdentidad { get; init; }
 
-public sealed record HorarioInput([property: Range(1, 7)] int DiaSemana, TimeOnly Inicio, TimeOnly Fin);
+    [Required, StringLength(128, MinimumLength = 1)]
+    public string NombreAdministrador { get; init; } = "";
 
-public sealed record BloqueoInput(
-    DateTimeOffset Inicio,
-    DateTimeOffset Fin,
-    [property: Required, StringLength(120, MinimumLength = 1)] string Motivo,
-    int? ServicioId = null);
+    [StringLength(32)]
+    public string? CorreoAdministrador { get; init; }
 
-public sealed record PacienteInput(
-    [property: Required, StringLength(16, MinimumLength = 1)] string Identificacion,
-    [property: Required, StringLength(32, MinimumLength = 1)] string Nombre,
-    DateOnly FechaNacimiento,
-    [property: StringLength(120)] string? Contacto = null,
-    [property: StringLength(20)] string? Telefono = null,
-    [property: StringLength(32)] string? Correo = null);
+    [StringLength(80)]
+    public string? AdministradorNombreUsuario { get; init; }
 
-public sealed record CitaInput(
-    [property: Range(1, int.MaxValue)] int PacienteId,
-    [property: Range(1, int.MaxValue)] int ProfesionalId,
-    [property: Range(1, int.MaxValue)] int ServicioId,
-    DateTimeOffset Inicio);
+    [StringLength(200)]
+    public string? AdministradorPassword { get; init; }
+}
 
-public sealed record ReprogramarInput(
-    int? ProfesionalId,
-    int? ServicioId,
-    DateTimeOffset Inicio);
+public sealed record UsuarioInput
+{
+    public Guid Identidad { get; init; }
 
-public sealed record MotivoInput([property: Required, StringLength(64, MinimumLength = 1)] string Motivo);
+    [Required, StringLength(128, MinimumLength = 1)]
+    public string Nombre { get; init; } = "";
 
-public sealed record DesenlaceInput([property: Required, RegularExpression("^(atendida|ausente)$")] string Estado);
+    [Required, RegularExpression("^(clinic-admin|reception|professional)$")]
+    public string Rol { get; init; } = "reception";
 
-public sealed record NotaInput([property: Required, StringLength(20000, MinimumLength = 1)] string Contenido);
+    public bool Activo { get; init; } = true;
+
+    [StringLength(32)]
+    public string? Correo { get; init; }
+
+    [StringLength(80)]
+    public string? NombreUsuario { get; init; }
+
+    [StringLength(200)]
+    public string? Password { get; init; }
+}
+
+public sealed record ServicioInput
+{
+    [Required, StringLength(16, MinimumLength = 1)]
+    public string Nombre { get; init; } = "";
+
+    [Range(5, 480)]
+    public int DuracionMinutos { get; init; }
+
+    [StringLength(32)]
+    public string? Especialidad { get; init; }
+
+    public int? IdEspecialidad { get; init; }
+
+    public bool Activo { get; init; } = true;
+}
+
+public sealed record ProfesionalInput
+{
+    [Range(1, int.MaxValue)]
+    public int UsuarioId { get; init; }
+
+    [StringLength(128)]
+    public string? Nombre { get; init; }
+
+    [StringLength(32)]
+    public string? Especialidad { get; init; }
+
+    public int? IdEspecialidad { get; init; }
+
+    public int[]? Servicios { get; init; }
+}
+
+public sealed record HorarioInput
+{
+    [Range(1, 7)]
+    public int DiaSemana { get; init; }
+
+    public TimeOnly Inicio { get; init; }
+
+    public TimeOnly Fin { get; init; }
+}
+
+public sealed record BloqueoInput
+{
+    public DateTimeOffset Inicio { get; init; }
+
+    public DateTimeOffset Fin { get; init; }
+
+    [Required, StringLength(120, MinimumLength = 1)]
+    public string Motivo { get; init; } = "";
+
+    public int? ServicioId { get; init; }
+}
+
+public sealed record PacienteInput
+{
+    [Required, StringLength(16, MinimumLength = 1)]
+    public string Identificacion { get; init; } = "";
+
+    [Required, StringLength(32, MinimumLength = 1)]
+    public string Nombre { get; init; } = "";
+
+    public DateOnly FechaNacimiento { get; init; }
+
+    [StringLength(120)]
+    public string? Contacto { get; init; }
+
+    [StringLength(20)]
+    public string? Telefono { get; init; }
+
+    [StringLength(32)]
+    public string? Correo { get; init; }
+}
+
+public sealed record CitaInput
+{
+    [Range(1, int.MaxValue)]
+    public int PacienteId { get; init; }
+
+    [Range(1, int.MaxValue)]
+    public int ProfesionalId { get; init; }
+
+    [Range(1, int.MaxValue)]
+    public int ServicioId { get; init; }
+
+    public DateTimeOffset Inicio { get; init; }
+}
+
+public sealed record ReprogramarInput
+{
+    public int? ProfesionalId { get; init; }
+
+    public int? ServicioId { get; init; }
+
+    public DateTimeOffset Inicio { get; init; }
+}
+
+public sealed record MotivoInput
+{
+    [Required, StringLength(64, MinimumLength = 1)]
+    public string Motivo { get; init; } = "";
+}
+
+public sealed record DesenlaceInput
+{
+    [Required, RegularExpression("^(atendida|ausente)$")]
+    public string Estado { get; init; } = "";
+}
+
+public sealed record NotaInput
+{
+    [Required, StringLength(20000, MinimumLength = 1)]
+    public string Contenido { get; init; } = "";
+}

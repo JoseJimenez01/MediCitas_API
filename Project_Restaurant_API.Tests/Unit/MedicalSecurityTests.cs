@@ -73,16 +73,16 @@ public sealed class MedicalSecurityTests
     [Fact]
     public void EntradasDTO_ValidanRestriccionesDeDominio()
     {
-        var validService = new ServicioInput("Consulta General", 30, "Medicina General");
+        var validService = new ServicioInput { Nombre = "Consulta General", DuracionMinutos = 30, Especialidad = "Medicina General" };
         Assert.True(Validate(validService));
 
-        var invalidService = new ServicioInput("Consulta", 0, "Medicina General");
+        var invalidService = new ServicioInput { Nombre = "Consulta", DuracionMinutos = 0, Especialidad = "Medicina General" };
         Assert.False(Validate(invalidService));
 
-        var invalidSchedule = new HorarioInput(8, new TimeOnly(8, 0), new TimeOnly(12, 0));
+        var invalidSchedule = new HorarioInput { DiaSemana = 8, Inicio = new TimeOnly(8, 0), Fin = new TimeOnly(12, 0) };
         Assert.False(Validate(invalidSchedule));
 
-        var invalidBooking = new CitaInput(0, 1, 1, DateTimeOffset.UtcNow);
+        var invalidBooking = new CitaInput { PacienteId = 0, ProfesionalId = 1, ServicioId = 1, Inicio = DateTimeOffset.UtcNow };
         Assert.False(Validate(invalidBooking));
     }
 
