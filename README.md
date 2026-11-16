@@ -174,6 +174,8 @@ curl -s -o /dev/null -w "%{http_code}\n" \
   -H "Authorization: Bearer $TOKEN" http://localhost:8080/api/auditoria
 ```
 
+También se incluye el script reproducible [`scripts/demo-ciclo-cita.sh`](scripts/demo-ciclo-cita.sh) y la colección de peticiones [`docs/medicitas.http`](docs/medicitas.http) para demostrar de punta a punta el ciclo de una cita (`RF7`–`RF11`, `RF17`, `RF19`, `I5`, `I8`).
+
 ---
 
 ## 4. Contrato de rutas
@@ -187,43 +189,52 @@ curl -s -o /dev/null -w "%{http_code}\n" \
 
 ### Rutas del dominio MediCitas (`/api/*`, requieren JWT Bearer)
 
-| Método | Ruta | Roles permitidos | Requisito | Respuestas |
-|---|---|---|---|---|
-| `GET` | `/api/yo` | Todos los roles | `RF17` | `200` / `401` / `403` |
-| `POST` | `/api/clinicas` | `platform-admin` | `RF1` | `201` / `400` / `403` / `409` |
-| `GET` | `/api/usuarios` | `clinic-admin` | `RF2` | `200` / `403` |
-| `POST` | `/api/usuarios` | `clinic-admin` | `RF2` | `201` / `400` / `403` / `409` |
-| `PUT` | `/api/usuarios/{id}` | `clinic-admin` | `RF2` | `200` / `400` / `404` |
-| `DELETE` | `/api/usuarios/{id}` | `clinic-admin` | `RF2` | `204` / `404` |
-| `GET` | `/api/servicios` | `clinic-admin`, `reception`, `professional` | `RF3` | `200` |
-| `POST` | `/api/servicios` | `clinic-admin` | `RF3` | `201` / `400` / `409` |
-| `PUT` | `/api/servicios/{id}` | `clinic-admin` | `RF3`, `I8` | `200` / `400` / `404` |
-| `GET` | `/api/profesionales` | `clinic-admin`, `reception`, `professional` | `RF4` | `200` |
-| `POST` | `/api/profesionales` | `clinic-admin` | `RF4` | `201` / `400` / `409` |
-| `PUT` | `/api/profesionales/{id}` | `clinic-admin` | `RF4`, `I8` | `200` / `400` / `404` |
-| `GET` | `/api/profesionales/{id}/horarios` | `clinic-admin`, `reception`, `professional` | `RF5` | `200` / `403` |
-| `POST` | `/api/profesionales/{id}/horarios` | `clinic-admin` | `RF5`, `I8` | `201` / `400` / `409` |
-| `DELETE` | `/api/horarios/{id}` | `clinic-admin` | `RF5`, `I8` | `204` / `404` |
-| `GET` | `/api/profesionales/{id}/bloqueos` | `clinic-admin`, `reception`, `professional` | `RF6` | `200` / `403` |
-| `POST` | `/api/profesionales/{id}/bloqueos` | `clinic-admin` | `RF6`, `I8` | `201` / `400` |
-| `DELETE` | `/api/bloqueos/{id}` | `clinic-admin` | `RF6`, `I8` | `204` / `404` |
-| `GET` | `/api/disponibilidad` | `clinic-admin`, `reception`, `professional` | `RF7`, `I8` | `200` / `400` / `404` |
-| `GET` | `/api/disponibilidad/servicios/{servicioId}` | `clinic-admin`, `reception` | `RF8` | `200` / `400` / `404` |
-| `GET` | `/api/pacientes` | `clinic-admin`, `reception`, `professional` | `RF14`, `I5` | `200` / `403` |
-| `GET` | `/api/pacientes/{id}` | `clinic-admin`, `reception`, `professional` | `RF14`, `RF18` | `200` / `404` |
-| `POST` | `/api/pacientes` | `clinic-admin`, `reception` | `RF14`, `RF18` | `201` / `400` / `409` |
-| `PUT` | `/api/pacientes/{id}` | `clinic-admin`, `reception` | `RF14`, `RF18` | `200` / `400` / `404` |
-| `GET` | `/api/pacientes/{id}/historial` | `clinic-admin`, `reception`, `professional` | `RF14` | `200` |
-| `POST` | `/api/citas` | `clinic-admin`, `reception` | `RF9`, `I1`–`I4`, `I7`, `I8` | `201` / `400` / `409` |
-| `GET` | `/api/citas/{id}` | `clinic-admin`, `reception`, `professional` | `RF9`, `RF16` | `200` / `403` / `404` |
-| `POST` | `/api/citas/{id}/reprogramar` | `clinic-admin`, `reception` | `RF10`, `I1`–`I4`, `I8` | `200` / `400` / `409` |
-| `POST` | `/api/citas/{id}/cancelar` | `clinic-admin`, `reception` | `RF11`, `RF13`, `I8` | `200` / `400` / `409` |
-| `POST` | `/api/citas/{id}/desenlace` | `clinic-admin`, `reception`, `professional` | `RF12`, `RF13`, `I8` | `200` / `400` / `403` / `409` |
-| `POST` | `/api/citas/{id}/nota` | `professional` (autor de la cita) | `RF15`, `RF18` | `201` / `400` / `403` / `409` |
-| `GET` | `/api/citas/{id}/nota` | `professional` | `RF15`, `RF18` | `200` / `404` |
-| `GET` | `/api/agenda` | `clinic-admin`, `reception`, `professional` | `RF16` | `200` / `400` / `403` |
-| `GET` | `/api/estadisticas/citas` | `clinic-admin`, `reception` | `RF20` | `200` / `400` |
-| `GET` | `/api/auditoria` | `clinic-admin` | `RF19` | `200` / `403` |
+Todas las rutas bajo `/api` devuelven `401 Unauthorized` si falta el token o es inválido, y `403 Forbidden` si el rol o la clínica del usuario no están autorizados.
+
+| Método | Ruta | Roles permitidos | Entrada | Salida | Respuestas |
+|---|---|---|---|---|---|
+| `GET` | `/api/yo` | Todos los roles | — | `{ id, clinicaId, idRol, rol, nombreUsuario, correo, activo, profesionalId, tokenSub }` | `200` / `401` / `403` |
+| `POST` | `/api/clinicas` | `platform-admin` | `{ nombre, identificador, zonaHoraria, nombreAdministrador, correoAdministrador?, administradorNombreUsuario?, administradorPassword? }` | `{ id, nombre, cedulaJuridica, zonaHoraria, administrador }` | `201` / `400` / `403` / `409` |
+| `GET` | `/api/usuarios` | `clinic-admin` | — | `[ { id, idClinica, idRol, rolNombre, nombreUsuario, correo, tokenSub, activo } ]` | `200` / `403` |
+| `POST` | `/api/usuarios` | `clinic-admin` | `{ nombre, rol, activo?, correo?, nombreUsuario?, password? }` | `{ id, idClinica, idRol, rol, nombreUsuario, correo, tokenSub, activo }` | `201` / `400` / `403` / `409` |
+| `PUT` | `/api/usuarios/{id}` | `clinic-admin` | `{ identidad?, nombre, rol, activo, correo? }` | `{ id, idClinica, idRol, rol, activo }` | `200` / `400` / `404` |
+| `DELETE` | `/api/usuarios/{id}` | `clinic-admin` | — | Sin cuerpo | `204` / `404` |
+| `GET` | `/api/servicios` | `clinic-admin`, `reception`, `professional` | — | `[ { id, idClinica, idEspecialidad, especialidad, nombre, duracionMin } ]` | `200` |
+| `POST` | `/api/servicios` | `clinic-admin` | `{ nombre, duracionMinutos, especialidad?, idEspecialidad? }` | `{ id, idClinica, idEspecialidad, nombre, duracionMin }` | `201` / `400` / `409` |
+| `PUT` | `/api/servicios/{id}` | `clinic-admin` | `{ nombre, duracionMinutos, especialidad?, idEspecialidad? }` | `{ id, idClinica, idEspecialidad, nombre, duracionMin }` | `200` / `400` / `404` |
+| `GET` | `/api/profesionales` | `clinic-admin`, `reception`, `professional` | — | `[ { id, idClinica, idUsuario, nombreUsuario, idEspecialidad, especialidad, servicios } ]` | `200` |
+| `POST` | `/api/profesionales` | `clinic-admin` | `{ usuarioId, especialidad?, idEspecialidad?, servicios? }` | `{ id, idClinica, idUsuario, idEspecialidad, servicios }` | `201` / `400` / `409` |
+| `POST` | `/api/profesionales/{id}/servicios/{service}` | `clinic-admin` | — | Sin cuerpo | `204` / `404` |
+| `DELETE` | `/api/profesionales/{id}/servicios/{service}` | `clinic-admin` | — | Sin cuerpo | `204` / `404` |
+| `GET` | `/api/profesionales/{id}/horarios` | `clinic-admin`, `professional` (propio) | — | `[ { id, idClinica, idProfesional, dia, horaInicio, horaFin } ]` | `200` / `403` |
+| `POST` | `/api/profesionales/{id}/horarios` | `clinic-admin`, `professional` (propio) | `{ diaSemana, inicio, fin }` | `{ id, idClinica, idProfesional, dia, horaInicio, horaFin }` | `201` / `400` / `409` |
+| `DELETE` | `/api/horarios/{id}` | `clinic-admin`, `professional` (propio) | — | Sin cuerpo | `204` / `403` / `404` |
+| `GET` | `/api/profesionales/{id}/bloqueos` | `clinic-admin`, `professional` (propio) | — | `[ { id, idClinica, idProfesional, idServicio, horaInicio, horaFin, motivo } ]` | `200` / `403` |
+| `POST` | `/api/profesionales/{id}/bloqueos` | `clinic-admin`, `professional` (propio) | `{ inicio, fin, motivo, servicioId? }` | `{ bloqueo, cantidadConflictos, conflictos }` | `201` / `400` |
+| `GET` | `/api/bloqueos/{id}/conflictos` | `clinic-admin`, `reception`, `professional` | — | `[ { idCita, idPaciente, paciente, horaInicio, horaFin, estado } ]` | `200` / `404` |
+| `DELETE` | `/api/bloqueos/{id}` | `clinic-admin`, `professional` (propio) | — | Sin cuerpo | `204` / `403` / `404` |
+| `GET` | `/api/disponibilidad` | `clinic-admin`, `reception`, `professional` | Query: `?profesionalId=&servicioId=&fecha=` | `{ profesionalId, servicioId, fecha, cacheHit, espacios: [{ profesionalId, inicio, fin }] }` | `200` / `400` / `404` |
+| `GET` | `/api/disponibilidad/servicios/{id}` | `clinic-admin`, `reception`, `professional` | Query: `?desde=&hasta=` (máx. 61 días) | `[ { idProfesional, profesional, fecha, espacios } ]` | `200` / `400` / `404` |
+| `GET` | `/api/pacientes` | `clinic-admin`, `reception`, `professional` | Query: `?texto=` | `[ { id, idClinica, identificacion, nombre, fechaNacimiento } ]` | `200` / `403` |
+| `GET` | `/api/pacientes/{id}` | `clinic-admin`, `reception`, `professional` | — | `{ id, idClinica, identificacion, nombre, fechaNacimiento, telefono, correo }` | `200` / `404` |
+| `POST` | `/api/pacientes` | `clinic-admin`, `reception` | `{ identificacion, nombre, fechaNacimiento, contacto?, telefono?, correo? }` | `{ id, idClinica, identificacion, nombre, fechaNacimiento, telefono, correo }` | `201` / `400` / `409` |
+| `PUT` | `/api/pacientes/{id}` | `clinic-admin`, `reception` | `{ identificacion, nombre, fechaNacimiento, contacto?, telefono?, correo? }` | `{ id, idClinica, identificacion, nombre, fechaNacimiento, telefono, correo }` | `200` / `400` / `404` |
+| `GET` | `/api/pacientes/{id}/historial` | `clinic-admin`, `reception`, `professional` | — | `[ { id, horaInicio, horaFin, estado, profesional, servicio } ]` | `200` |
+| `POST` | `/api/citas` | `clinic-admin`, `reception` | `{ pacienteId, profesionalId, servicioId, inicio }` | Objeto cita completo (`id`, `estado`, `horaInicio`, `horaFin`, ...) | `201` / `400` / `409` |
+| `GET` | `/api/citas/{id}` | `clinic-admin`, `reception`, `professional` (propia) | — | `{ id, idClinica, idPaciente, idProfesional, idServicio, estado, horaInicio, horaFin, ... }` | `200` / `403` / `404` |
+| `POST` | `/api/citas/{id}/reprogramar` | `clinic-admin`, `reception` | `{ profesionalId?, servicioId?, inicio }` | Nueva cita creada (la anterior pasa a `reprogramada`) | `200` / `400` / `409` |
+| `POST` | `/api/citas/{id}/cancelar` | `clinic-admin`, `reception` | `{ motivo }` | Cita actualizada en estado `cancelada` | `200` / `400` / `409` |
+| `POST` | `/api/citas/{id}/desenlace` | `clinic-admin`, `reception`, `professional` (propia) | `{ estado: "atendida" \| "ausente" }` | Cita actualizada en estado `atendida` o `ausente` | `200` / `400` / `403` / `409` |
+| `POST` | `/api/citas/{id}/nota` | `professional` (autor de la cita) | `{ contenido }` | `{ id, idCita, idProfesional, contenido }` | `201` / `400` / `403` / `409` |
+| `GET` | `/api/citas/{id}/nota` | `professional` | — | `{ id, idClinica, idCita, idProfesional, contenido, fechaCreacion }` | `200` / `404` |
+| `GET` | `/api/agenda` | `clinic-admin`, `reception`, `professional` (propia) | Query: `?fecha=&profesionalId=` | `[ { id, horaInicio, horaFin, estado, paciente, profesional, servicio } ]` | `200` / `400` / `403` |
+| `GET` | `/api/estadisticas/citas` | `clinic-admin`, `reception` | Query: `?desde=&hasta=` | `[ { estado, total } ]` | `200` / `400` |
+| `GET` | `/api/auditoria` | `clinic-admin` | Query: `?usuarioId=&pacienteId=&desde=&hasta=` | `[ { id, estampaDeTiempo, idUsuario, nombreUsuario, idPaciente, accion, infoUsada, ip } ]` | `200` / `403` |
+
+> **Desenlaces explícitos de la reserva (`POST /api/citas`):**
+> - **Concedida (`201 Created`):** se crea la cita en estado `reservada`, se calcula `horaFin` según `servicio.duracion_min` y se invalida la caché del profesional en Redis.
+> - **Espacio ya tomado (`409 Conflict`):** las restricciones GiST (`I1` profesional o `I2` paciente) detectan un solape concurrente o previo (`SQLSTATE 23P01`).
+> - **Solicitud inválida (`400 Bad Request`):** datos faltantes, fecha en el pasado, profesional no habilitado para el servicio (`RF4`), horario fuera de jornada o dentro de un bloqueo (`I3`).
 
 ---
 

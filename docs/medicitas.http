@@ -1,0 +1,177 @@
+@api = http://localhost:8080
+@kc = http://localhost:8081/realms/restaurant/protocol/openid-connect/token
+@password = MediCitas123!
+
+### 0. Salud (sin token)
+GET {{api}}/health
+
+### Readiness (PostgreSQL + Redis)
+GET {{api}}/ready
+
+### 1. Obtener tokens desde Keycloak
+# @name tokenPlataforma
+POST {{kc}}
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=password&client_id=restaurant-api&username=plataforma&password={{password}}
+
+###
+# @name tokenAdmin1
+POST {{kc}}
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=password&client_id=restaurant-api&username=admin1&password={{password}}
+
+###
+# @name tokenRecepcion1
+POST {{kc}}
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=password&client_id=restaurant-api&username=recepcion1&password={{password}}
+
+###
+# @name tokenProfesional1
+POST {{kc}}
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=password&client_id=restaurant-api&username=profesional1&password={{password}}
+
+### 2. Identidad resuelta (RF17 / I5)
+GET {{api}}/api/yo
+Authorization: Bearer {{tokenRecepcion1.response.body.access_token}}
+
+### 3. Administración (RF1 - platform-admin)
+POST {{api}}/api/clinicas
+Authorization: Bearer {{tokenPlataforma.response.body.access_token}}
+Content-Type: application/json
+
+{
+  "nombre": "Clinica Demo",
+  "identificador": "DEMO-001",
+  "zonaHoraria": "America/Costa_Rica",
+  "nombreAdministrador": "Admin Demo",
+  "administradorNombreUsuario": "admindemo",
+  "administradorPassword": "{{password}}"
+}
+
+### Catálogos de la Clínica 1 (RF2, RF3, RF4)
+GET {{api}}/api/usuarios
+Authorization: Bearer {{tokenAdmin1.response.body.access_token}}
+
+###
+GET {{api}}/api/servicios
+Authorization: Bearer {{tokenAdmin1.response.body.access_token}}
+
+###
+GET {{api}}/api/profesionales
+Authorization: Bearer {{tokenAdmin1.response.body.access_token}}
+
+### 4. Horarios y bloqueos (RF5, RF6)
+GET {{api}}/api/profesionales/1/horarios
+Authorization: Bearer {{tokenAdmin1.response.body.access_token}}
+
+###
+POST {{api}}/api/profesionales/1/bloqueos
+Authorization: Bearer {{tokenAdmin1.response.body.access_token}}
+Content-Type: application/json
+
+{
+  "inicio": "2026-12-10T14:00:00-06:00",
+  "fin": "2026-12-10T16:00:00-06:00",
+  "motivo": "permisos"
+}
+
+### 5. Disponibilidad (RF7 con caché Redis, RF8 por servicio)
+GET {{api}}/api/disponibilidad?profesionalId=1&servicioId=1&fecha=2026-11-30
+Authorization: Bearer {{tokenRecepcion1.response.body.access_token}}
+
+###
+GET {{api}}/api/disponibilidad/servicios/1?desde=2026-11-30&hasta=2026-12-04
+Authorization: Bearer {{tokenRecepcion1.response.body.access_token}}
+
+### 6. Ciclo completo de la cita (RF9, RF10, RF11)
+# @name citaCreada
+POST {{api}}/api/citas
+Authorization: Bearer {{tokenRecepcion1.response.body.access_token}}
+Content-Type: application/json
+
+{
+  "pacienteId": 1,
+  "profesionalId": 1,
+  "servicioId": 1,
+  "inicio": "2026-11-30T08:00:00-06:00"
+}
+
+### Reprogramar cita (RF10)
+# @name citaReprogramada
+POST {{api}}/api/citas/{{citaCreada.response.body.id}}/reprogramar
+Authorization: Bearer {{tokenRecepcion1.response.body.access_token}}
+Content-Type: application/json
+
+{
+  "profesionalId": 1,
+  "servicioId": 1,
+  "inicio": "2026-11-30T08:30:00-06:00"
+}
+
+### Cancelar cita (RF11)
+POST {{api}}/api/citas/{{citaReprogramada.response.body.id}}/cancelar
+Authorization: Bearer {{tokenRecepcion1.response.body.access_token}}
+Content-Type: application/json
+
+{
+  "motivo": "Cancelacion de demostracion"
+}
+
+### 7. Desenlace y nota clínica (RF12, RF15)
+POST {{api}}/api/citas/1/desenlace
+Authorization: Bearer {{tokenRecepcion1.response.body.access_token}}
+Content-Type: application/json
+
+{
+  "estado": "atendida"
+}
+
+###
+POST {{api}}/api/citas/1/nota
+Authorization: Bearer {{tokenProfesional1.response.body.access_token}}
+Content-Type: application/json
+
+{
+  "contenido": "Control clinico normal."
+}
+
+###
+GET {{api}}/api/citas/1/nota
+Authorization: Bearer {{tokenProfesional1.response.body.access_token}}
+
+### 8. Pacientes, agenda, estadísticas y auditoría (RF14, RF16, RF19, RF20)
+GET {{api}}/api/pacientes?texto=
+Authorization: Bearer {{tokenRecepcion1.response.body.access_token}}
+
+###
+GET {{api}}/api/pacientes/1/historial
+Authorization: Bearer {{tokenRecepcion1.response.body.access_token}}
+
+###
+GET {{api}}/api/agenda?fecha=2026-11-30
+Authorization: Bearer {{tokenRecepcion1.response.body.access_token}}
+
+###
+GET {{api}}/api/estadisticas/citas?desde=2026-09-01&hasta=2026-09-30
+Authorization: Bearer {{tokenRecepcion1.response.body.access_token}}
+
+###
+GET {{api}}/api/auditoria?pacienteId=1
+Authorization: Bearer {{tokenAdmin1.response.body.access_token}}
+
+### 9. Pruebas negativas (401, 403, I5)
+GET {{api}}/api/pacientes
+
+###
+GET {{api}}/api/auditoria
+Authorization: Bearer {{tokenRecepcion1.response.body.access_token}}
+
+###
+GET {{api}}/api/pacientes?clinicaId=2
+Authorization: Bearer {{tokenRecepcion1.response.body.access_token}}
