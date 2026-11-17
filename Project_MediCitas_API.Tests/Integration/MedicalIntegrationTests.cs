@@ -6,7 +6,7 @@ using System.Text.Json;
 using Npgsql;
 using Xunit;
 
-namespace Project_Restaurant_API.Tests.Integration;
+namespace Project_MediCitas_API.Tests.Integration;
 
 [CollectionDefinition("Medical", DisableParallelization = true)]
 public sealed class MedicalCollection;
@@ -14,7 +14,7 @@ public sealed class MedicalCollection;
 [Collection("Medical")]
 public sealed class MedicalIntegrationTests
 {
-    private readonly HttpClient api = new() { BaseAddress = new Uri(Environment.GetEnvironmentVariable("TEST_API_BASE_URL") ?? "http://localhost:8080") };
+    private readonly HttpClient api = new() { BaseAddress = new Uri(Environment.GetEnvironmentVariable("TEST_API_BASE_URL") ?? "http://api:8080") };
     private const int Clinic = 1;
     private const int OtherClinic = 2;
     private const int Professional = 1;
@@ -41,7 +41,7 @@ public sealed class MedicalIntegrationTests
     {
         Host = Environment.GetEnvironmentVariable("POSTGRES_HOST") ?? "localhost",
         Port = int.Parse(Environment.GetEnvironmentVariable("POSTGRES_PORT") ?? "5432"),
-        Database = Environment.GetEnvironmentVariable("POSTGRES_DB") ?? "restaurantdb",
+        Database = Environment.GetEnvironmentVariable("POSTGRES_DB") ?? "medicitasdb",
         Username = Environment.GetEnvironmentVariable("TEST_DB_ADMIN_USER") ?? "postgres",
         Password = Environment.GetEnvironmentVariable("TEST_DB_ADMIN_PASSWORD") ?? "secretodesk"
     }.ConnectionString;
@@ -50,7 +50,7 @@ public sealed class MedicalIntegrationTests
     {
         Host = Environment.GetEnvironmentVariable("POSTGRES_HOST") ?? "localhost",
         Port = int.Parse(Environment.GetEnvironmentVariable("POSTGRES_PORT") ?? "5432"),
-        Database = Environment.GetEnvironmentVariable("POSTGRES_DB") ?? "restaurantdb",
+        Database = Environment.GetEnvironmentVariable("POSTGRES_DB") ?? "medicitasdb",
         Username = Environment.GetEnvironmentVariable("APP_DB_USER") ?? "medicitas_app",
         Password = Environment.GetEnvironmentVariable("APP_DB_PASSWORD") ?? "medicitas-local-pass"
     }.ConnectionString;
@@ -58,14 +58,17 @@ public sealed class MedicalIntegrationTests
     private async Task<string> Token(string username)
     {
         using var http = new HttpClient();
-        var url = Environment.GetEnvironmentVariable("TEST_KEYCLOAK_TOKEN_URL") ?? "http://localhost:8081/realms/restaurant/protocol/openid-connect/token";
+        var url = Environment.GetEnvironmentVariable("TEST_KEYCLOAK_TOKEN_URL") ?? "http://auth:8080/realms/medicitas/protocol/openid-connect/token"; /*"http://localhost:8081/realms/medicitas/protocol/openid-connect/token";*/
         using var response = await http.PostAsync(url, new FormUrlEncodedContent(new Dictionary<string, string>
         {
             ["grant_type"] = "password",
-            ["client_id"] = "restaurant-api",
+            ["client_id"] = "medicitas-api",
             ["username"] = username,
             ["password"] = Environment.GetEnvironmentVariable("MED_TEST_PASSWORD") ?? "MediCitas123!"
         }));
+
+        var responseBody = await response.Content.ReadAsStringAsync();
+
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         return (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("access_token").GetString()!;
     }

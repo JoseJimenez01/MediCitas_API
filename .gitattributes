@@ -1,0 +1,2 @@
+# Para conservar la secuencia de final de linea de los archivos .sh, como el script entrypoint del dockerfile
+*.sh text eol=lf

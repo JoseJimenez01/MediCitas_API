@@ -1,7 +1,7 @@
 using System.Text.Json;
 using StackExchange.Redis;
 
-namespace Project_Restaurant_API.MediCitas;
+namespace Project_MediCitas_API.MediCitas;
 
 public sealed record Slot(int ProfesionalId, DateTimeOffset Inicio, DateTimeOffset Fin);
 public sealed record AvailabilityResult(int ProfesionalId, int ServicioId, DateOnly Fecha, bool CacheHit, List<Slot> Espacios);

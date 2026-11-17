@@ -2,7 +2,7 @@ using System.Security.Claims;
 using System.Text.Json;
 using Microsoft.AspNetCore.Authentication;
 
-namespace Project_Restaurant_API.Auth;
+namespace Project_MediCitas_API.Auth;
 
 public sealed class KeycloakClaimsTransformation(IConfiguration config) : IClaimsTransformation
 {
@@ -12,7 +12,7 @@ public sealed class KeycloakClaimsTransformation(IConfiguration config) : IClaim
         if (identity is null) return Task.FromResult(principal);
         AddRoles(principal.FindFirst("realm_access")?.Value, null, identity);
         AddRoles(principal.FindFirst("resource_access")?.Value,
-            config["KEYCLOAK_CLIENT_ID"] ?? "restaurant-api", identity);
+            config["KEYCLOAK_CLIENT_ID"] ?? "medicitas-api", identity);
         return Task.FromResult(principal);
     }
 

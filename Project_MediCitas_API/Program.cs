@@ -3,8 +3,8 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 using Npgsql;
-using Project_Restaurant_API.Auth;
-using Project_Restaurant_API.MediCitas;
+using Project_MediCitas_API.Auth;
+using Project_MediCitas_API.MediCitas;
 using StackExchange.Redis;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -35,8 +35,8 @@ builder.Services.AddSingleton<IConnectionMultiplexer>(_ => ConnectionMultiplexer
 builder.Services.AddSingleton<Availability>();
 builder.Services.AddHttpClient<KeycloakDirectory>(client => client.Timeout = TimeSpan.FromSeconds(10));
 
-var authority = config["KEYCLOAK_AUTHORITY"] ?? "http://auth:8080/realms/restaurant";
-var audience = config["KEYCLOAK_AUDIENCE"] ?? config["KEYCLOAK_CLIENT_ID"] ?? "restaurant-api";
+var authority = config["KEYCLOAK_AUTHORITY"] ?? "http://auth:8080/realms/medicitas";
+var audience = config["KEYCLOAK_AUDIENCE"] ?? config["KEYCLOAK_CLIENT_ID"] ?? "medicitas-api";
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(options =>
 {
     options.Authority = authority;

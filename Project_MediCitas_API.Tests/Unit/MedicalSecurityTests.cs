@@ -1,11 +1,11 @@
 using System.ComponentModel.DataAnnotations;
 using System.Security.Claims;
 using Microsoft.Extensions.Configuration;
-using Project_Restaurant_API.Auth;
-using Project_Restaurant_API.MediCitas;
+using Project_MediCitas_API.Auth;
+using Project_MediCitas_API.MediCitas;
 using Xunit;
 
-namespace Project_Restaurant_API.Tests.Unit;
+namespace Project_MediCitas_API.Tests.Unit;
 
 public sealed class MedicalSecurityTests
 {

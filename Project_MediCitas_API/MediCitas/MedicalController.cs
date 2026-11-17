@@ -1,7 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
-namespace Project_Restaurant_API.MediCitas;
+namespace Project_MediCitas_API.MediCitas;
 
 [ApiController]
 [Authorize]

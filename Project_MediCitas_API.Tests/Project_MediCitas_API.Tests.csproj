@@ -1,4 +1,4 @@
-<Project Sdk="Microsoft.NET.Sdk">
+﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <TargetFramework>net8.0</TargetFramework>
@@ -6,7 +6,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <IsPackable>false</IsPackable>
     <RollForward>LatestMajor</RollForward>
-    <RootNamespace>Project_Restaurant_API.Tests</RootNamespace>
+    <RootNamespace>Project_MediCitas_API.Tests</RootNamespace>
   </PropertyGroup>
 
   <ItemGroup>
@@ -19,7 +19,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="../Project_Restaurant_API/Project_Restaurant_API.csproj" />
+    <ProjectReference Include="..\Project_MediCitas_API\Project_MediCitas_API.csproj" />
   </ItemGroup>
 
 </Project>

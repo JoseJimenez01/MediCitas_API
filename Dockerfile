@@ -1,14 +1,16 @@
 FROM mcr.microsoft.com/dotnet/sdk:8.0 AS build
 WORKDIR /src
-COPY Project_Restaurant_API/Project_Restaurant_API.csproj Project_Restaurant_API/
-RUN dotnet restore Project_Restaurant_API/Project_Restaurant_API.csproj
-COPY Project_Restaurant_API/ Project_Restaurant_API/
-RUN dotnet publish Project_Restaurant_API/Project_Restaurant_API.csproj -c Release -o /app --no-restore
+COPY Project_MediCitas_API/Project_MediCitas_API.csproj Project_MediCitas_API/
+RUN dotnet restore Project_MediCitas_API/Project_MediCitas_API.csproj
+COPY Project_MediCitas_API/ Project_MediCitas_API/
+RUN dotnet publish Project_MediCitas_API/Project_MediCitas_API.csproj -c Release -o /app --no-restore
 
 FROM build AS tests
-COPY Project_Restaurant_API.Tests/ Project_Restaurant_API.Tests/
-RUN dotnet build Project_Restaurant_API.Tests/Project_Restaurant_API.Tests.csproj -c Release
-ENTRYPOINT ["dotnet", "test", "Project_Restaurant_API.Tests/Project_Restaurant_API.Tests.csproj", "-c", "Release", "--no-build"]
+COPY Project_MediCitas_API.Tests/ Project_MediCitas_API.Tests/
+#Agregada la linea siguiente
+#RUN dotnet restore Project_MediCitas_API.Tests/Project_MediCitas_API.Tests.csproj
+RUN dotnet build Project_MediCitas_API.Tests/Project_MediCitas_API.Tests.csproj -c Release
+ENTRYPOINT ["dotnet", "test", "Project_MediCitas_API.Tests/Project_MediCitas_API.Tests.csproj", "-c", "Release", "--no-build"]
 
 FROM mcr.microsoft.com/dotnet/aspnet:8.0
 WORKDIR /app

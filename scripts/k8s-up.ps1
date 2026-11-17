@@ -1,7 +1,7 @@
 $ErrorActionPreference = "Stop"
 Set-Location (Join-Path $PSScriptRoot "..")
 Get-Command docker, kind, kubectl -ErrorAction Stop | Out-Null
-$cluster = "restaurant-api"
+$cluster = "medicitas-api"
 $secretFile = "k8s/overlays/local/secrets.env"
 $secretExample = "k8s/overlays/local/secrets.env.example"
 
@@ -15,7 +15,7 @@ if (Select-String -Path $secretFile -Pattern "CAMBIAR_" -Quiet) {
     exit 1
 }
 
-docker build -t restaurant-api:local .
+docker build -t medicitas-api:local .
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 $previousErrorActionPreference = $ErrorActionPreference
@@ -33,20 +33,20 @@ if ($clusters -notcontains $cluster) {
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 }
 
-kind load docker-image restaurant-api:local --name $cluster
+kind load docker-image medicitas-api:local --name $cluster
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-kubectl --context kind-restaurant-api apply -k k8s/overlays/local
+kubectl --context kind-medicitas-api apply -k k8s/overlays/local
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-kubectl --context kind-restaurant-api wait -n restaurant-api --for=condition=available deployment/postgres --timeout=180s
+kubectl --context kind-medicitas-api wait -n medicitas-api --for=condition=available deployment/postgres --timeout=180s
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-kubectl --context kind-restaurant-api wait -n restaurant-api --for=condition=available deployment/keycloak --timeout=300s
+kubectl --context kind-medicitas-api wait -n medicitas-api --for=condition=available deployment/keycloak --timeout=300s
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-kubectl --context kind-restaurant-api rollout restart deployment/restaurant-api -n restaurant-api
+kubectl --context kind-medicitas-api rollout restart deployment/medicitas-api -n medicitas-api
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-kubectl --context kind-restaurant-api rollout status deployment/restaurant-api -n restaurant-api --timeout=180s
+kubectl --context kind-medicitas-api rollout status deployment/medicitas-api -n medicitas-api --timeout=180s
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-kubectl --context kind-restaurant-api get pods -n restaurant-api
+kubectl --context kind-medicitas-api get pods -n medicitas-api
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 Write-Host "API disponible en http://localhost:8081"

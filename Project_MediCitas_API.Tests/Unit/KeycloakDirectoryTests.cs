@@ -3,10 +3,10 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
-using Project_Restaurant_API.MediCitas;
+using Project_MediCitas_API.MediCitas;
 using Xunit;
 
-namespace Project_Restaurant_API.Tests.Unit;
+namespace Project_MediCitas_API.Tests.Unit;
 
 public sealed class KeycloakDirectoryTests
 {
@@ -19,7 +19,7 @@ public sealed class KeycloakDirectoryTests
     {
         var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
-            ["KEYCLOAK_AUTHORITY"] = "http://keycloak.test/realms/restaurant",
+            ["KEYCLOAK_AUTHORITY"] = "http://keycloak.test/realms/medicitas",
             ["MED_ADMIN_CLIENT_SECRET"] = "test-only-secret"
         }).Build();
         return new KeycloakDirectory(http, config, NullLogger<KeycloakDirectory>.Instance);

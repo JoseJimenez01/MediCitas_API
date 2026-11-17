@@ -13,7 +13,7 @@ ordenan el arranque.
 │                                                                        │
 │   ┌──────────────┐   por nombre de servicio   ┌─────────────────────┐  │
 │   │  api (app)   │ ◄────────────────────────► │  bd (PostgreSQL 16) │  │
-│   │ :8080        │   bd:5432 (restaurantdb)   │ :5432  + volumen    │  │
+│   │ :8080        │   bd:5432 (medicitasdb)    │ :5432  + volumen    │  │
 │   └──┬────────┬──┘                            └─────────────────────┘  │
 │      │        │ por nombre de servicio                                 │
 │      │        │ redis:6379 (caché de disponibilidad RF7)               │
@@ -26,8 +26,8 @@ ordenan el arranque.
 │      │ auth:8080 (OIDC: validación de JWT)                             │
 │      ▼                                                                 │
 │   ┌─────────────────────┐                                              │
-│   │  auth (Keycloak 26) │  realm restaurant (importado al arrancar)    │
-│   │ :8080 (host:8081)   │  client restaurant-api                       │
+│   │  auth (Keycloak 26) │  realm medicitas (importado al arrancar)    │
+│   │ :8080 (host:8081)   │  client medicitas-api                       │
 │   └─────────────────────┘                                              │
 └────────────────────────────────────────────────────────────────────────┘
 ```
@@ -156,8 +156,8 @@ curl -s http://localhost:8080/ready    # {"status":"ready"}   -> 200
 curl -s -o /dev/null -w "%{http_code}\n" http://localhost:8080/api/pacientes
 
 # 2. Obtener token del usuario "recepcion1" (Clínica 1, contraseña por defecto MediCitas123!)
-TOKEN=$(curl -s -X POST http://localhost:8081/realms/restaurant/protocol/openid-connect/token \
-  -d "grant_type=password" -d "client_id=restaurant-api" \
+TOKEN=$(curl -s -X POST http://localhost:8081/realms/medicitas/protocol/openid-connect/token \
+  -d "grant_type=password" -d "client_id=medicitas-api" \
   -d "username=recepcion1" -d "password=MediCitas123!" \
   | python3 -c "import sys,json;print(json.load(sys.stdin)['access_token'])")
 
@@ -246,10 +246,16 @@ Con la pila arriba (`docker compose up -d`), correr **todas** las pruebas con un
 docker build --target tests -t medicitas-tests . && docker run --rm --network host medicitas-tests
 ```
 
+o usando:
+
+```bash
+docker compose run --rm tests
+```
+
 O con el SDK de .NET 8 instalado localmente:
 
 ```bash
-dotnet test Project_Restaurant_API.Tests/Project_Restaurant_API.Tests.csproj
+dotnet test Project_MediCitas_API.Tests/Project_MediCitas_API.Tests.csproj
 ```
 
 Esperado: **33 passed** (unitarias + integración). El detalle de qué prueba cubre cada requisito funcional e invariante está en [`docs/PRUEBAS.md`](docs/PRUEBAS.md).
@@ -301,11 +307,11 @@ La imagen y el código **no contienen secretos**. Todo se inyecta por entorno us
 |---|---|---|
 | `API_PORT` / `KC_PORT` / `PG_PORT` | Puertos publicados al host de la API, Keycloak y PostgreSQL | `8080` / `8081` / `5432` |
 | `TAG_PG` / `TAG_KC` | Tags de las imágenes `postgres` y `keycloak` | `16-alpine` / `26.0.8` |
-| `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` | Credenciales de bootstrap y base de datos | `postgres` / `secretodesk` / `restaurantdb` |
+| `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` | Credenciales de bootstrap y base de datos | `postgres` / `secretodesk` / `medicitasdb` |
 | `APP_DB_USER` / `APP_DB_PASSWORD` | Usuario de aplicación sin privilegios de superusuario | `medicitas_app` / `medicitas-local-pass` |
 | `REDIS_CONNECTION` | Endpoint de Redis en la red de Compose | `redis:6379` |
 | `KC_BOOTSTRAP_ADMIN_USERNAME` / `KC_BOOTSTRAP_ADMIN_PASSWORD` | Admin del realm `master` | `admin` / `admin` |
-| `KEYCLOAK_AUTHORITY` / `KEYCLOAK_VALID_ISSUER` | Emisor OIDC por nombre de servicio | `http://auth:8080/realms/restaurant` |
+| `KEYCLOAK_AUTHORITY` / `KEYCLOAK_VALID_ISSUER` | Emisor OIDC por nombre de servicio | `http://auth:8080/realms/medicitas` |
 | `MED_TEST_PASSWORD` | Contraseña de los usuarios de prueba en Keycloak | `MediCitas123!` |
 | `MED_ADMIN_CLIENT_SECRET` | Secret del cliente de aprovisionamiento en Keycloak | `medicitas-provisioning-local` |
 
@@ -315,7 +321,7 @@ La imagen y el código **no contienen secretos**. Todo se inyecta por entorno us
 
 - El servicio **no** implementa login ni firma de tokens; solo **valida** los JWT que
   recibe contra el proveedor (`AddJwtBearer` + `options.Authority`).
-- El realm `restaurant` está versionado en `keycloak/realm-export.json` y se importa al
+- El realm `medicitas` está versionado en `keycloak/realm-export.json` y se importa al
   arrancar Keycloak (`start-dev --import-realm`). Contiene los roles `platform-admin`, `clinic-admin`, `reception` y `professional`, junto con los usuarios de prueba (`plataforma`, `admin1..3`, `recepcion1..3`, `profesional1..3`, `profesional1b..3b`).
 - El rol llega en `realm_access.roles`; `Auth/KeycloakClaimsTransformation.cs` lo
   extrae y lo expone como `ClaimTypes.Role`.
@@ -325,7 +331,7 @@ La imagen y el código **no contienen secretos**. Todo se inyecta por entorno us
 
 ## 10. Inicialización automática del esquema
 
-Al arrancar, `scripts/api-entrypoint.sh` ejecuta `dotnet Project_Restaurant_API.dll --initialize-only` con reintentos contra la base: si las tablas del dominio no existen, ejecuta `001-schema.sql` y `002-seed.sql`, configura el usuario `medicitas_app` y luego limpia las variables de bootstrap antes de iniciar el servidor web. **No hay que cargar esquemas a mano.**
+Al arrancar, `scripts/api-entrypoint.sh` ejecuta `dotnet Project_MediCitas_API.dll --initialize-only` con reintentos contra la base: si las tablas del dominio no existen, ejecuta `001-schema.sql` y `002-seed.sql`, configura el usuario `medicitas_app` y luego limpia las variables de bootstrap antes de iniciar el servidor web. **No hay que cargar esquemas a mano.**
 
 ---
 
@@ -369,11 +375,11 @@ Al arrancar, `scripts/api-entrypoint.sh` ejecuta `dotnet Project_Restaurant_API.
 │   ├── PRUEBAS.md             # trazabilidad de pruebas a RF1..RF21 e I1..I8
 │   └── imgs/                  # diagrama de la base de datos
 ├── README.md
-├── Project_Restaurant_API/                    # servicio ASP.NET Core 8
+├── Project_MediCitas_API/                     # servicio ASP.NET Core 8
 │   ├── Program.cs                             # config, auth JWT, /health, /ready, Redis
 │   ├── Auth/KeycloakClaimsTransformation.cs   # roles de Keycloak → ClaimTypes.Role
 │   └── MediCitas/                             # controladores, acceso a SP_*, caché Redis y SQL
-└── Project_Restaurant_API.Tests/              # pruebas unitarias y de integración
+└── Project_MediCitas_API.Tests/               # pruebas unitarias y de integración
 ```
 
 ---
@@ -382,7 +388,7 @@ Al arrancar, `scripts/api-entrypoint.sh` ejecuta `dotnet Project_Restaurant_API.
 
 Se utilizó inteligencia artificial como apoyo puntual para desarrollar y revisar algunas tareas específicas del proyecto:
 
-##### [Josimar Araya]()
+##### [Josimar Araya](https://github.com/JosimarAS)
 
 - k6 – Pruebas de integración: Para facilitar la estructuración y revisión de los scripts de pruebas automatizadas sobre los endpoints ya definidos por el proyecto
 - k6 – Autenticación y persistencia: Apoyo en validación de escenarios con tokens de Keycloak, respuestas 401/403 y comprobaciones de persistencia desde las pruebas
@@ -399,6 +405,7 @@ Se utilizó inteligencia artificial como apoyo puntual para desarrollar y revisa
 ##### [José Jiménez](https://github.com/JoseJimenez01)
 
 - Refrescar términos, explicación del funcionamiento de algunas cosas(tecnologías, conexión entre componentes, etc).
-- Solución de errores.
+- Solución de errores ya que es mucho más rápido solucionarlos en la gran mayoría de los casos.
 - Consultar la documentación rápidamente en busca de buenas prácticas de uso de cierta tecnología.
-- Si fuera el caso, para generar data de una BD, o generar los tests de prueba.
+- Para generar el schema de la BD con las indicaciones de buenas prácticas de programación y con el schema indicado.
+- Para generar los datos de prueba que poblarán la base de datos y que funcionarán para la próxima etapa del proyecto.

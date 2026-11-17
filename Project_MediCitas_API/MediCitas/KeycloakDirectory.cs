@@ -2,7 +2,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
 
-namespace Project_Restaurant_API.MediCitas;
+namespace Project_MediCitas_API.MediCitas;
 
 public sealed class IdentityChange(Guid id, Func<Task> rollback) : IAsyncDisposable
 {
@@ -21,7 +21,7 @@ public sealed class KeycloakDirectory(HttpClient http, IConfiguration config, IL
 
     public async Task<IdentityChange> ChangeAsync(Guid id, string name, string role, bool active, string? username, string? password, CancellationToken ct)
     {
-        var authority = config["KEYCLOAK_AUTHORITY"] ?? "http://auth:8080/realms/restaurant";
+        var authority = config["KEYCLOAK_AUTHORITY"] ?? "http://auth:8080/realms/medicitas";
         var separator = authority.IndexOf("/realms/", StringComparison.Ordinal);
         if (separator < 0) throw new DomainException(503, "Configuracion del proveedor de identidad invalida.");
         var server = authority[..separator];

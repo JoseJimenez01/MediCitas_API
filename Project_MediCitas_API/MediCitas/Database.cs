@@ -5,7 +5,7 @@ using System.Security.Claims;
 using Npgsql;
 using NpgsqlTypes;
 
-namespace Project_Restaurant_API.MediCitas;
+namespace Project_MediCitas_API.MediCitas;
 
 public sealed record Identity(
     int Id,
@@ -62,7 +62,7 @@ public sealed class MedicalDatabase(IConfiguration config)
         {
             Host = config["POSTGRES_HOST"] ?? "bd",
             Port = int.TryParse(config["POSTGRES_PORT"], out var port) ? port : 5432,
-            Database = config["POSTGRES_DB"] ?? "restaurantdb",
+            Database = config["POSTGRES_DB"] ?? "medicitasdb",
             Username = bootstrap ? config["DB_BOOTSTRAP_USER"] ?? "postgres" : config["POSTGRES_USER"] ?? "medicitas_app",
             Password = bootstrap ? config["DB_BOOTSTRAP_PASSWORD"] ?? "" : config["POSTGRES_PASSWORD"] ?? "",
             Timeout = 10,

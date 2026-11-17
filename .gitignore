@@ -57,7 +57,7 @@ TestResult.xml
 nunit-*.xml
 
 # Visual Stodio Code Folder
-/Project_Restaurant_API/.vs
+/Project_MediCitas_API/.vs
 
 # Visual Studio user-specific files (local settings, no versionar)
 *.csproj.user
@@ -68,3 +68,6 @@ nunit-*.xml
 
 # Secretos del overlay local de Kubernetes (generados por Kustomize/k8s-up.sh)
 k8s/overlays/local/secrets.env
+Project_MediCitas_API.Tests/.vs/Project_MediCitas_API.Tests.slnx/DesignTimeBuild/.dtbcache.v2
+/Project_MediCitas_API.Tests/.vs/Project_MediCitas_API.Tests.slnx/FileContentIndex
+/Project_MediCitas_API.Tests/.vs/Project_MediCitas_API.Tests.slnx/v18

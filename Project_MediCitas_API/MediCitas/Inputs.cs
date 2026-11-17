@@ -1,6 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 
-namespace Project_Restaurant_API.MediCitas;
+namespace Project_MediCitas_API.MediCitas;
 
 public sealed record ClinicaInput
 {

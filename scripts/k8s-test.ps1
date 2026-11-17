@@ -1,17 +1,17 @@
 $ErrorActionPreference = "Stop"
 Set-Location (Join-Path $PSScriptRoot "..")
-docker build --target tests -t restaurant-api-tests:local .
+docker build --target tests -t medicitas-api-tests:local .
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-kind load docker-image restaurant-api-tests:local --name restaurant-api
+kind load docker-image medicitas-api-tests:local --name medicitas-api
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-kubectl --context kind-restaurant-api delete job medical-integration -n restaurant-api --ignore-not-found
+kubectl --context kind-medicitas-api delete job medical-integration -n medicitas-api --ignore-not-found
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-kubectl --context kind-restaurant-api apply -f k8s/tests/medical-integration-job.yaml
+kubectl --context kind-medicitas-api apply -f k8s/tests/medical-integration-job.yaml
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 $deadline = (Get-Date).AddSeconds(300)
 $result = 1
 while ($true) {
-    $jobJson = kubectl --context kind-restaurant-api get job medical-integration -n restaurant-api -o json
+    $jobJson = kubectl --context kind-medicitas-api get job medical-integration -n medicitas-api -o json
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     $job = $jobJson | ConvertFrom-Json
     if (@($job.status.conditions) | Where-Object { $_.type -eq "Complete" -and $_.status -eq "True" }) {
@@ -28,6 +28,6 @@ while ($true) {
     }
     Start-Sleep -Seconds 2
 }
-kubectl --context kind-restaurant-api logs -n restaurant-api job/medical-integration
+kubectl --context kind-medicitas-api logs -n medicitas-api job/medical-integration
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 exit $result

@@ -2,14 +2,14 @@
 set -euo pipefail
 
 API_URL="${API_URL:-http://localhost:8080}"
-KC_URL="${KC_URL:-http://localhost:8081/realms/restaurant/protocol/openid-connect/token}"
+KC_URL="${KC_URL:-http://localhost:8081/realms/medicitas/protocol/openid-connect/token}"
 PASS="${MED_TEST_PASSWORD:-MediCitas123!}"
 
 get_token() {
   local user="$1"
   curl -sf -X POST "$KC_URL" \
     -d "grant_type=password" \
-    -d "client_id=restaurant-api" \
+    -d "client_id=medicitas-api" \
     -d "username=${user}" \
     -d "password=${PASS}" | python3 -c "import sys,json; print(json.load(sys.stdin)['access_token'])"
 }
