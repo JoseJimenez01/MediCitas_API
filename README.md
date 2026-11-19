@@ -26,8 +26,8 @@ ordenan el arranque.
 │      │ auth:8080 (OIDC: validación de JWT)                             │
 │      ▼                                                                 │
 │   ┌─────────────────────┐                                              │
-│   │  auth (Keycloak 26) │  realm medicitas (importado al arrancar)    │
-│   │ :8080 (host:8081)   │  client medicitas-api                       │
+│   │  auth (Keycloak 26) │  realm medicitas (importado al arrancar)     │
+│   │ :8080 (host:8081)   │  client medicitas-api                        │
 │   └─────────────────────┘                                              │
 └────────────────────────────────────────────────────────────────────────┘
 ```
@@ -36,6 +36,14 @@ ordenan el arranque.
 `http://localhost:8081`, PostgreSQL en `localhost:5432`.
 
 Documentación complementaria en [`docs/DISENO.md`](docs/DISENO.md) y [`docs/PRUEBAS.md`](docs/PRUEBAS.md).
+
+## ⚠️ Known Issues
+
+This project is still under development and may contain
+known or undiscovered bugs. Some features may not work
+as expected.
+
+Please consider this before running or testing the application.
 
 ---
 
