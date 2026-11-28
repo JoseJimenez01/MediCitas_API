@@ -50,7 +50,7 @@ public sealed class KeycloakDirectoryTests
                 var body = await request.Content!.ReadFromJsonAsync<JsonElement>();
                 created = body.GetProperty("id").GetGuid();
                 var response = new HttpResponseMessage(HttpStatusCode.Created);
-                response.Headers.Location = new Uri($"http://keycloak.test/admin/realms/restaurant/users/{created}");
+                response.Headers.Location = new Uri($"http://keycloak.test/admin/realms/medicitas/users/{created}");
                 return response;
             }
             if (request.Method == HttpMethod.Delete)

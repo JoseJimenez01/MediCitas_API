@@ -1,5 +1,5 @@
 {
-  "realm": "restaurant",
+  "realm": "medicitas",
   "enabled": true,
   "sslRequired": "none",
   "registrationAllowed": false,
@@ -26,7 +26,7 @@
   },
   "clients": [
     {
-      "clientId": "restaurant-api",
+      "clientId": "medicitas-api",
       "enabled": true,
       "publicClient": true,
       "protocol": "openid-connect",
@@ -44,7 +44,7 @@
           "protocol": "openid-connect",
           "protocolMapper": "oidc-audience-mapper",
           "config": {
-            "included.client.audience": "restaurant-api",
+            "included.client.audience": "medicitas-api",
             "access.token.claim": "true",
             "id.token.claim": "false"
           }

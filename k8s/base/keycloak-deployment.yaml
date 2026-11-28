@@ -27,29 +27,29 @@ spec:
         - name: KC_BOOTSTRAP_ADMIN_USERNAME
           valueFrom:
             secretKeyRef:
-              name: restaurant-secrets
+              name: medicitas-secrets
               key: KC_BOOTSTRAP_ADMIN_USERNAME
         - name: KC_BOOTSTRAP_ADMIN_PASSWORD
           valueFrom:
             secretKeyRef:
-              name: restaurant-secrets
+              name: medicitas-secrets
               key: KC_BOOTSTRAP_ADMIN_PASSWORD
         - name: KC_DB
           value: postgres
         - name: KC_DB_URL
           valueFrom:
             configMapKeyRef:
-              name: restaurant-config
+              name: medicitas-config
               key: KC_DB_URL
         - name: KC_DB_USERNAME
           valueFrom:
             secretKeyRef:
-              name: restaurant-secrets
+              name: medicitas-secrets
               key: POSTGRES_USER
         - name: KC_DB_PASSWORD
           valueFrom:
             secretKeyRef:
-              name: restaurant-secrets
+              name: medicitas-secrets
               key: POSTGRES_PASSWORD
         - name: KC_CACHE
           value: local
@@ -66,22 +66,22 @@ spec:
         - name: K6_WRITER_PASSWORD
           valueFrom:
             secretKeyRef:
-              name: restaurant-secrets
+              name: medicitas-secrets
               key: K6_WRITER_PASSWORD
         - name: K6_READER_PASSWORD
           valueFrom:
             secretKeyRef:
-              name: restaurant-secrets
+              name: medicitas-secrets
               key: K6_READER_PASSWORD
         - name: MED_TEST_PASSWORD
           valueFrom:
             secretKeyRef:
-              name: restaurant-secrets
+              name: medicitas-secrets
               key: MED_TEST_PASSWORD
         - name: MED_ADMIN_CLIENT_SECRET
           valueFrom:
             secretKeyRef:
-              name: restaurant-secrets
+              name: medicitas-secrets
               key: MED_ADMIN_CLIENT_SECRET
         volumeMounts:
         - name: realm-template
@@ -120,7 +120,7 @@ spec:
         - name: POSTGRES_USER
           valueFrom:
             secretKeyRef:
-              name: restaurant-secrets
+              name: medicitas-secrets
               key: POSTGRES_USER
       volumes:
       - name: realm-template

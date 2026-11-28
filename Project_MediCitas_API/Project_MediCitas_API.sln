@@ -5,7 +5,7 @@ VisualStudioVersion = 18.7.11903.348 stable
 MinimumVisualStudioVersion = 10.0.40219.1
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Project_MediCitas_API", "Project_MediCitas_API.csproj", "{85619DEA-00E9-4CBA-9758-294FC22DE376}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Project_MediCitas_API.Tests", "..\Project_Restaurant_API.Tests\Project_MediCitas_API.Tests.csproj", "{737D081F-66B8-4325-9951-D0CF67AFC713}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Project_MediCitas_API.Tests", "..\Project_MediCitas_API.Tests\Project_MediCitas_API.Tests.csproj", "{737D081F-66B8-4325-9951-D0CF67AFC713}"
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution

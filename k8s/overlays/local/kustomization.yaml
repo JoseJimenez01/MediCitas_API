@@ -1,6 +1,6 @@
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
-namespace: restaurant-api
+namespace: medicitas-api
 resources:
   - ../../base
 
@@ -8,12 +8,12 @@ patches:
   - path: api-nodeport.yaml
 
 images:
-  - name: restaurant-api
-    newName: restaurant-api
+  - name: medicitas-api
+    newName: medicitas-api
     newTag: local
 
 secretGenerator:
-  - name: restaurant-secrets
+  - name: medicitas-secrets
     envs:
       - secrets.env
 

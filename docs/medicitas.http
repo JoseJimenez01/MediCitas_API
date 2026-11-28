@@ -1,5 +1,5 @@
 @api = http://localhost:8080
-@kc = http://localhost:8081/realms/restaurant/protocol/openid-connect/token
+@kc = http://localhost:8081/realms/medicitas/protocol/openid-connect/token
 @password = MediCitas123!
 
 ### 0. Salud (sin token)
@@ -13,28 +13,28 @@ GET {{api}}/ready
 POST {{kc}}
 Content-Type: application/x-www-form-urlencoded
 
-grant_type=password&client_id=restaurant-api&username=plataforma&password={{password}}
+grant_type=password&client_id=medicitas-api&username=plataforma&password={{password}}
 
 ###
 # @name tokenAdmin1
 POST {{kc}}
 Content-Type: application/x-www-form-urlencoded
 
-grant_type=password&client_id=restaurant-api&username=admin1&password={{password}}
+grant_type=password&client_id=medicitas-api&username=admin1&password={{password}}
 
 ###
 # @name tokenRecepcion1
 POST {{kc}}
 Content-Type: application/x-www-form-urlencoded
 
-grant_type=password&client_id=restaurant-api&username=recepcion1&password={{password}}
+grant_type=password&client_id=medicitas-api&username=recepcion1&password={{password}}
 
 ###
 # @name tokenProfesional1
 POST {{kc}}
 Content-Type: application/x-www-form-urlencoded
 
-grant_type=password&client_id=restaurant-api&username=profesional1&password={{password}}
+grant_type=password&client_id=medicitas-api&username=profesional1&password={{password}}
 
 ### 2. Identidad resuelta (RF17 / I5)
 GET {{api}}/api/yo

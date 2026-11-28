@@ -1,2 +1,3 @@
-# Para conservar la secuencia de final de linea de los archivos .sh, como el script entrypoint del dockerfile
+# Conservar saltos de linea LF en scripts shell y SQL para evitar fallos en contenedores Linux al clonar en Windows
 *.sh text eol=lf
+*.sql text eol=lf

@@ -37,14 +37,6 @@ ordenan el arranque.
 
 Documentación complementaria en [`docs/DISENO.md`](docs/DISENO.md) y [`docs/PRUEBAS.md`](docs/PRUEBAS.md).
 
-## ⚠️ Known Issues
-
-This project is still under development and may contain
-known or undiscovered bugs. Some features may not work
-as expected.
-
-Please consider this before running or testing the application.
-
 ---
 
 ## 1. Requisitos previos

@@ -1,6 +1,6 @@
 # Informe de Pruebas — MediCitas
 
-Resumen de las **33 pruebas automatizadas** en `Project_Restaurant_API.Tests` y su trazabilidad a los requisitos funcionales (`RF1`–`RF21`) e invariantes (`I1`–`I8`).
+Resumen de las **33 pruebas automatizadas** en `Project_MediCitas_API.Tests` y su trazabilidad a los requisitos funcionales (`RF1`–`RF21`) e invariantes (`I1`–`I8`).
 
 ---
 
@@ -9,12 +9,18 @@ Resumen de las **33 pruebas automatizadas** en `Project_Restaurant_API.Tests` y 
 Con la pila arriba (`docker compose up -d --build`):
 
 ```bash
+docker compose run --rm tests
+```
+
+O construyendo y ejecutando la imagen de pruebas directamente:
+
+```bash
 docker build --target tests -t medicitas-tests . && docker run --rm --network host medicitas-tests
 ```
 
 Resultado esperado:
 ```text
-Passed!  - Failed:     0, Passed:    33, Skipped:     0, Total:    33 - Project_Restaurant_API.Tests.dll (net8.0)
+Passed!  - Failed:     0, Passed:    33, Skipped:     0, Total:    33 - Project_MediCitas_API.Tests.dll (net8.0)
 ```
 
 ---

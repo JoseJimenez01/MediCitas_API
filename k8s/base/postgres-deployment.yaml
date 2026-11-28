@@ -24,22 +24,22 @@ spec:
         - name: POSTGRES_DB
           valueFrom:
             configMapKeyRef:
-              name: restaurant-config
+              name: medicitas-config
               key: APP_DB_NAME
         - name: KEYCLOAK_DB_NAME
           valueFrom:
             configMapKeyRef:
-              name: restaurant-config
+              name: medicitas-config
               key: KEYCLOAK_DB_NAME
         - name: POSTGRES_USER
           valueFrom:
             secretKeyRef:
-              name: restaurant-secrets
+              name: medicitas-secrets
               key: POSTGRES_USER
         - name: POSTGRES_PASSWORD
           valueFrom:
             secretKeyRef:
-              name: restaurant-secrets
+              name: medicitas-secrets
               key: POSTGRES_PASSWORD
         volumeMounts:
         - name: postgres-data

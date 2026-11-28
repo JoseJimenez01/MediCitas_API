@@ -1,20 +1,20 @@
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: restaurant-api
+  name: medicitas-api
 spec:
   replicas: 1
   selector:
     matchLabels:
-      app: restaurant-api
+      app: medicitas-api
   template:
     metadata:
       labels:
-        app: restaurant-api
+        app: medicitas-api
     spec:
       containers:
       - name: api
-        image: restaurant-api:latest
+        image: medicitas-api:latest
         imagePullPolicy: IfNotPresent
         ports:
         - name: http
@@ -33,54 +33,54 @@ spec:
           name: POSTGRES_HOST
           valueFrom:
             configMapKeyRef:
-              name: restaurant-config
+              name: medicitas-config
               key: POSTGRES_HOST
         - &id005
           name: POSTGRES_PORT
           valueFrom:
             configMapKeyRef:
-              name: restaurant-config
+              name: medicitas-config
               key: POSTGRES_PORT
         - &id006
           name: POSTGRES_DB
           valueFrom:
             configMapKeyRef:
-              name: restaurant-config
+              name: medicitas-config
               key: APP_DB_NAME
         - &id007
           name: POSTGRES_USER
           valueFrom:
             secretKeyRef:
-              name: restaurant-secrets
+              name: medicitas-secrets
               key: APP_DB_USER
         - &id008
           name: POSTGRES_PASSWORD
           valueFrom:
             secretKeyRef:
-              name: restaurant-secrets
+              name: medicitas-secrets
               key: APP_DB_PASSWORD
         - &id009
           name: REDIS_CONNECTION
           value: redis:6379
         - &id010
           name: KEYCLOAK_AUTHORITY
-          value: http://keycloak:8080/realms/restaurant
+          value: http://keycloak:8080/realms/medicitas
         - &id011
           name: KEYCLOAK_VALID_ISSUER
-          value: http://keycloak:8080/realms/restaurant
+          value: http://keycloak:8080/realms/medicitas
         - &id012
           name: KEYCLOAK_AUDIENCE
-          value: restaurant-api
+          value: medicitas-api
         - &id013
           name: KEYCLOAK_CLIENT_ID
-          value: restaurant-api
+          value: medicitas-api
         - &id014
           name: KEYCLOAK_REQUIRED_ROLE
           value: api-writer
         - name: MED_ADMIN_CLIENT_SECRET
           valueFrom:
             secretKeyRef:
-              name: restaurant-secrets
+              name: medicitas-secrets
               key: MED_ADMIN_CLIENT_SECRET
         startupProbe:
           httpGet:
@@ -105,11 +105,11 @@ spec:
           failureThreshold: 12
       initContainers:
       - name: initialize-schema
-        image: restaurant-api:latest
+        image: medicitas-api:latest
         imagePullPolicy: IfNotPresent
         command:
         - dotnet
-        - Project_Restaurant_API.dll
+        - Project_MediCitas_API.dll
         - --initialize-only
         env:
         - *id001
@@ -129,17 +129,17 @@ spec:
         - name: DB_BOOTSTRAP_USER
           valueFrom:
             secretKeyRef:
-              name: restaurant-secrets
+              name: medicitas-secrets
               key: POSTGRES_USER
         - name: DB_BOOTSTRAP_PASSWORD
           valueFrom:
             secretKeyRef:
-              name: restaurant-secrets
+              name: medicitas-secrets
               key: POSTGRES_PASSWORD
       - name: wait-for-keycloak
         image: busybox:1.37
         command:
         - sh
         - -ec
-        - until wget -q -O /dev/null http://keycloak:8080/realms/restaurant/.well-known/openid-configuration;
+        - until wget -q -O /dev/null http://keycloak:8080/realms/medicitas/.well-known/openid-configuration;
           do sleep 2; done
