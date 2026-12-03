@@ -131,7 +131,7 @@ docker compose up -d --build
 
 Este único comando:
 
-1. crea la red, el **volumen** de PostgreSQL (`postgres_data`) y los cuatro servicios (`bd`, `redis`, `auth`, `api`);
+1. crea la red, los **volúmenes** de PostgreSQL (`postgres_data`, `analytics_postgres_data`) y los servicios (`bd`, `redis`, `auth`, `api` y el stack analítico);
 2. inicia **PostgreSQL** y **Redis** y espera a que estén sanos;
 3. inicializa la base `keycloakdb` (script `db/init`) e inicia **Keycloak**, que importa
    el realm versionado `keycloak/realm-export.json` (`--import-realm`);
@@ -141,7 +141,7 @@ Este único comando:
 **Verificar que el sistema quedó arriba y sano:**
 
 ```bash
-docker compose ps          # los cuatro servicios en estado "healthy"
+docker compose ps          # todos los servicios en estado "healthy"
 curl -s http://localhost:8080/health   # {"status":"healthy"} -> 200
 curl -s http://localhost:8080/ready    # {"status":"ready"}   -> 200
 ```
@@ -314,6 +314,11 @@ La imagen y el código **no contienen secretos**. Todo se inyecta por entorno us
 | `KEYCLOAK_AUTHORITY` / `KEYCLOAK_VALID_ISSUER` | Emisor OIDC por nombre de servicio | `http://auth:8080/realms/medicitas` |
 | `MED_TEST_PASSWORD` | Contraseña de los usuarios de prueba en Keycloak | `MediCitas123!` |
 | `MED_ADMIN_CLIENT_SECRET` | Secret del cliente de aprovisionamiento en Keycloak | `medicitas-provisioning-local` |
+| `TAG_SPARK` / `TAG_HIVE` / `TAG_SUPERSET` | Versiones compatibles del stack analítico | `3.5.10` / `3.1.3` / `4.1.1` |
+| `ANALYTICS_PG_PORT` / `ANALYTICS_PG_USER` / `ANALYTICS_PG_PASSWORD` | Puerto y credenciales de PostgreSQL analítico (catálogo Hive y metadatos Superset) | `5433` / `analytics` / `analytics-local-pass` |
+| `HIVE_METASTORE_DB` / `SUPERSET_DB` / `SUPERSET_DB_USER` / `SUPERSET_DB_PASSWORD` | Bases y usuario de metadatos | `hive_metastore` / `superset` / `superset` / `superset-local-pass` |
+| `SUPERSET_SECRET_KEY` / `SUPERSET_ADMIN_PASSWORD` / `SUPERSET_PORT` | Firma de sesiones, admin de Superset y puerto HTTP | — / `admin` / `8088` |
+| `SPARK_MASTER_UI_PORT` / `SPARK_THRIFT_PORT` | UI de Spark y puerto HiveServer2 del Thrift Server | `8082` / `10000` |
 
 ---
 
@@ -357,6 +362,31 @@ Al arrancar, `scripts/api-entrypoint.sh` ejecuta `dotnet Project_MediCitas_API.d
 | `depends_on: condition: service_healthy` | La API espera a que PostgreSQL, Redis y Keycloak estén sanos antes de iniciar. |
 | `--import-realm` + `keycloak/realm-export.json` | El realm se importa solo al arrancar con cero pasos manuales en la consola de Keycloak. |
 
+### Stack analítico (Spark 3.5.10 + Hive Metastore 3.1.3 + Superset 4.1.1)
+
+`analytics-db` guarda el catálogo de Hive y los metadatos de Superset; **no es el warehouse**.
+Los datos del warehouse están en `analytics/warehouse/`, compartido por el metastore, el master,
+el worker y el Thrift Server. Superset solo consume Spark SQL a través del Thrift Server
+(protocolo HiveServer2); el motor de consulta es Spark, no Hive.
+
+| Servicio | Uso |
+|---|---|
+| `analytics-postgres` | Metadatos (catálogo Hive + Superset), puerto host `ANALYTICS_PG_PORT` |
+| `hive-metastore` | Catálogo Hive sobre PostgreSQL, sin motor Hive propio |
+| `spark-master` / `spark-worker` | Clúster Spark standalone, UI en `SPARK_MASTER_UI_PORT` |
+| `spark-thrift-server` | Endpoint HiveServer2 en `SPARK_THRIFT_PORT`, mismo catálogo y volumen que los jobs |
+| `superset` | UI en `SUPERSET_PORT`; lleva el driver `pyhive` instalado en la imagen |
+
+En Superset, crear la conexión **Spark SQL** con:
+
+```
+hive://hive@spark-thrift-server:10000/default
+```
+
+La API espera a que **todos** estos servicios estén `healthy` antes de iniciar. Las versiones
+son compatibles: Spark 3.5 usa el cliente Hive 2.3.9 y Hive Metastore 3.1.3 conserva los
+métodos Thrift antiguos (Hive 4.x los eliminó y rompería esta combinación).
+
 ---
 
 ## 13. Estructura del repositorio
@@ -369,6 +399,11 @@ Al arrancar, `scripts/api-entrypoint.sh` ejecuta `dotnet Project_MediCitas_API.d
 ├── .dockerignore              # excluye de la imagen lo que no corresponde
 ├── .gitignore                 # .env, bin/obj, etc. fuera del repositorio
 ├── db/init/01-keycloak-db.sql # base exclusiva de Keycloak (1er arranque del volumen)
+├── db/analytics-init/         # base de metadatos de Superset (1er arranque del volumen)
+├── analytics/
+│   ├── hive/                  # imagen del metastore con driver JDBC de PostgreSQL
+│   ├── superset/              # imagen con PyHive + bootstrap de Superset
+│   └── warehouse/             # volumen compartido por metastore, Spark y Thrift Server
 ├── keycloak/realm-export.json # realm de Keycloak importado al arrancar
 ├── docs/
 │   ├── DISENO.md              # diseño del modelo, multi-tenancy, RLS, caché e índices

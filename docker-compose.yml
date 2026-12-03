@@ -74,6 +74,196 @@ services:
       interval: 5s
       timeout: 3s
       retries: 20
+  analytics-db:
+    container_name: analytics-postgres
+    image: postgres:${TAG_PG:-16-alpine}
+    environment:
+      POSTGRES_USER: ${ANALYTICS_PG_USER:?}
+      POSTGRES_PASSWORD: ${ANALYTICS_PG_PASSWORD:?}
+      POSTGRES_DB: ${HIVE_METASTORE_DB:?}
+      SUPERSET_DB_USER: ${SUPERSET_DB_USER:?}
+      SUPERSET_DB_PASSWORD: ${SUPERSET_DB_PASSWORD:?}
+      SUPERSET_DB: ${SUPERSET_DB:?}
+    volumes:
+    - analytics_postgres_data:/var/lib/postgresql/data
+    - ./db/analytics-init:/docker-entrypoint-initdb.d:ro
+    ports:
+    - ${ANALYTICS_PG_PORT:-5433}:5432
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"
+      interval: 5s
+      timeout: 3s
+      retries: 20
+  hive-metastore:
+    container_name: hive-metastore
+    build:
+      context: .
+      dockerfile: analytics/hive/Dockerfile.hive
+      args:
+        HIVE_VERSION: ${TAG_HIVE:-3.1.3}
+    entrypoint:
+    - bash
+    - -ec
+    - |
+      mkdir -p /tmp/hive-conf /tmp/hive-scratch
+      cat > /tmp/hive-conf/hive-site.xml <<EOF
+      <?xml version="1.0"?>
+      <configuration>
+        <property><name>javax.jdo.option.ConnectionURL</name><value>jdbc:postgresql://analytics-db:5432/$${HIVE_METASTORE_DB}</value></property>
+        <property><name>javax.jdo.option.ConnectionDriverName</name><value>org.postgresql.Driver</value></property>
+        <property><name>javax.jdo.option.ConnectionUserName</name><value>$${ANALYTICS_PG_USER}</value></property>
+        <property><name>javax.jdo.option.ConnectionPassword</name><value>$${ANALYTICS_PG_PASSWORD}</value></property>
+        <property><name>hive.metastore.uris</name><value>thrift://hive-metastore:9083</value></property>
+        <property><name>hive.metastore.warehouse.dir</name><value>/opt/warehouse</value></property>
+        <property><name>hive.exec.scratchdir</name><value>/tmp/hive-scratch</value></property>
+        <property><name>hive.metastore.schema.verification</name><value>false</value></property>
+        <property><name>datanucleus.schema.autoCreateAll</name><value>true</value></property>
+      </configuration>
+      EOF
+      rm -f "$${HIVE_HOME}/conf/hive-site.xml"
+      export HIVE_CUSTOM_CONF_DIR=/tmp/hive-conf
+      if ! HIVE_CONF_DIR=/tmp/hive-conf "$${HIVE_HOME}/bin/schematool" -dbType postgres -info 2>/dev/null | grep -q 'Metastore schema version:[[:space:]]*3\.1\.0'; then
+        HIVE_CONF_DIR=/tmp/hive-conf "$${HIVE_HOME}/bin/schematool" -dbType postgres -initSchema
+      fi
+      export IS_RESUME=true
+      exec /entrypoint.sh
+    environment:
+      SERVICE_NAME: metastore
+      DB_DRIVER: postgres
+      HIVE_METASTORE_DB: ${HIVE_METASTORE_DB:?}
+      ANALYTICS_PG_USER: ${ANALYTICS_PG_USER:?}
+      ANALYTICS_PG_PASSWORD: ${ANALYTICS_PG_PASSWORD:?}
+    volumes:
+    - ./analytics/warehouse:/opt/warehouse
+    depends_on:
+      analytics-db:
+        condition: service_healthy
+    healthcheck:
+      test:
+      - CMD
+      - bash
+      - -ec
+      - exec 3<>/dev/tcp/127.0.0.1/9083
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 60s
+  spark-master:
+    container_name: spark-master
+    image: apache/spark:${TAG_SPARK:-3.5.10}
+    command:
+    - /opt/spark/bin/spark-class
+    - org.apache.spark.deploy.master.Master
+    - --host
+    - spark-master
+    - --port
+    - '7077'
+    - --webui-port
+    - '8080'
+    volumes:
+    - ./analytics/warehouse:/opt/warehouse
+    ports:
+    - ${SPARK_MASTER_UI_PORT:-8082}:8080
+    healthcheck:
+      test:
+      - CMD
+      - bash
+      - -ec
+      - exec 3<>/dev/tcp/spark-master/7077
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+  spark-worker:
+    container_name: spark-worker
+    image: apache/spark:${TAG_SPARK:-3.5.10}
+    command:
+    - /opt/spark/bin/spark-class
+    - org.apache.spark.deploy.worker.Worker
+    - spark://spark-master:7077
+    - --webui-port
+    - '8081'
+    volumes:
+    - ./analytics/warehouse:/opt/warehouse
+    depends_on:
+      spark-master:
+        condition: service_healthy
+    healthcheck:
+      test:
+      - CMD
+      - bash
+      - -ec
+      - exec 3<>/dev/tcp/127.0.0.1/8081
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+  spark-thrift-server:
+    container_name: spark-thrift-server
+    image: apache/spark:${TAG_SPARK:-3.5.10}
+    command:
+    - /opt/spark/sbin/start-thriftserver.sh
+    - --master
+    - spark://spark-master:7077
+    - --conf
+    - spark.sql.warehouse.dir=/opt/warehouse
+    - --conf
+    - spark.hadoop.hive.metastore.uris=thrift://hive-metastore:9083
+    - --hiveconf
+    - hive.server2.thrift.bind.host=0.0.0.0
+    - --hiveconf
+    - hive.server2.thrift.port=10000
+    environment:
+      SPARK_NO_DAEMONIZE: '1'
+    volumes:
+    - ./analytics/warehouse:/opt/warehouse
+    depends_on:
+      spark-master:
+        condition: service_healthy
+      hive-metastore:
+        condition: service_healthy
+    ports:
+    - ${SPARK_THRIFT_PORT:-10000}:10000
+    healthcheck:
+      test:
+      - CMD
+      - bash
+      - -ec
+      - exec 3<>/dev/tcp/127.0.0.1/10000
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 120s
+  superset:
+    container_name: superset
+    build:
+      context: .
+      dockerfile: analytics/superset/Dockerfile.superset
+      args:
+        SUPERSET_VERSION: ${TAG_SUPERSET:-4.1.1}
+    environment:
+      SUPERSET_SECRET_KEY: ${SUPERSET_SECRET_KEY:?}
+      SUPERSET__SQLALCHEMY_DATABASE_URI: postgresql+psycopg2://${SUPERSET_DB_USER}:${SUPERSET_DB_PASSWORD}@analytics-db:5432/${SUPERSET_DB}
+      ADMIN_PASSWORD: ${SUPERSET_ADMIN_PASSWORD:?}
+    depends_on:
+      analytics-db:
+        condition: service_healthy
+      spark-thrift-server:
+        condition: service_healthy
+    ports:
+    - ${SUPERSET_PORT:-8088}:8088
+    healthcheck:
+      test:
+      - CMD
+      - curl
+      - -f
+      - http://127.0.0.1:8088/health
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 120s
   api:
     build:
       context: .
@@ -83,6 +273,18 @@ services:
       auth:
         condition: service_healthy
       redis:
+        condition: service_healthy
+      analytics-db:
+        condition: service_healthy
+      hive-metastore:
+        condition: service_healthy
+      spark-master:
+        condition: service_healthy
+      spark-worker:
+        condition: service_healthy
+      spark-thrift-server:
+        condition: service_healthy
+      superset:
         condition: service_healthy
     environment:
       ASPNETCORE_URLS: http://+:8080
@@ -149,3 +351,4 @@ services:
 
 volumes:
   postgres_data: null
+  analytics_postgres_data: null
