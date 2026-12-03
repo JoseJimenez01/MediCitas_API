@@ -71,3 +71,11 @@ k8s/overlays/local/secrets.env
 Project_MediCitas_API.Tests/.vs/Project_MediCitas_API.Tests.slnx/DesignTimeBuild/.dtbcache.v2
 /Project_MediCitas_API.Tests/.vs/Project_MediCitas_API.Tests.slnx/FileContentIndex
 /Project_MediCitas_API.Tests/.vs/Project_MediCitas_API.Tests.slnx/v18
+
+# Python / OLAP (evitar versionar entornos virtuales o datos generados)
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+olap/data/

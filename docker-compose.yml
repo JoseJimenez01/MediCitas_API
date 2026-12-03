@@ -294,6 +294,8 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-medicitasdb}
       POSTGRES_USER: ${APP_DB_USER:-medicitas_app}
       POSTGRES_PASSWORD: ${APP_DB_PASSWORD:?}
+      OLAP_DB_USER: ${OLAP_DB_USER:-medicitas_olap}
+      OLAP_DB_PASSWORD: ${OLAP_DB_PASSWORD:?}
       DB_BOOTSTRAP_USER: ${POSTGRES_USER}
       DB_BOOTSTRAP_PASSWORD: ${POSTGRES_PASSWORD}
       REDIS_CONNECTION: redis:6379
@@ -349,6 +351,36 @@ services:
       bd:
         condition: service_healthy
 
+  olap-extractor:
+    build:
+      context: .
+      dockerfile: olap/extract/Dockerfile
+    profiles:
+    - olap
+    environment:
+      POSTGRES_HOST: bd
+      POSTGRES_PORT: '5432'
+      POSTGRES_DB: ${POSTGRES_DB:-medicitasdb}
+      OLAP_DB_USER: ${OLAP_DB_USER:-medicitas_olap}
+      OLAP_DB_PASSWORD: ${OLAP_DB_PASSWORD:?}
+      OLAP_DATA_DIR: /opt/medicitas/olap
+      TEST_API_BASE_URL: http://api:8080
+      TEST_KEYCLOAK_TOKEN_URL: http://auth:8080/realms/medicitas/protocol/openid-connect/token
+      TEST_CLIENT_ID: medicitas-api
+      MED_TEST_PASSWORD: ${MED_TEST_PASSWORD:?}
+      TEST_DB_ADMIN_USER: ${POSTGRES_USER}
+      TEST_DB_ADMIN_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+    - olap_data:/opt/medicitas/olap
+    depends_on:
+      api:
+        condition: service_healthy
+      auth:
+        condition: service_healthy
+      bd:
+        condition: service_healthy
+
 volumes:
   postgres_data: null
   analytics_postgres_data: null
+  olap_data: null

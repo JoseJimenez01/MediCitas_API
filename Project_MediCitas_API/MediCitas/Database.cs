@@ -85,10 +85,22 @@ public sealed class MedicalDatabase(IConfiguration config)
                     var schemaExists = (bool)(await new NpgsqlCommand(
                         "SELECT to_regclass('public.clinica') IS NOT NULL", conn).ExecuteScalarAsync())!;
 
+                    var assembly = Assembly.GetExecutingAssembly();
+                    var sqlResources = assembly.GetManifestResourceNames().Where(x => x.EndsWith(".sql")).Order().ToList();
+
                     if (!schemaExists)
                     {
-                        var assembly = Assembly.GetExecutingAssembly();
-                        foreach (var resource in assembly.GetManifestResourceNames().Where(x => x.EndsWith(".sql")).Order())
+                        foreach (var resource in sqlResources)
+                        {
+                            using var stream = assembly.GetManifestResourceStream(resource)!;
+                            using var reader = new StreamReader(stream);
+                            var sql = await reader.ReadToEndAsync();
+                            await new NpgsqlCommand(sql, conn) { CommandTimeout = 300 }.ExecuteNonQueryAsync();
+                        }
+                    }
+                    else
+                    {
+                        foreach (var resource in sqlResources.Where(x => x.EndsWith("003-olap-extraction.sql", StringComparison.Ordinal)))
                         {
                             using var stream = assembly.GetManifestResourceStream(resource)!;
                             using var reader = new StreamReader(stream);
@@ -109,6 +121,22 @@ public sealed class MedicalDatabase(IConfiguration config)
                     var literal = "'" + password.Replace("'", "''") + "'";
                     await new NpgsqlCommand($"{operation} ROLE {identifier} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS PASSWORD {literal}", conn).ExecuteNonQueryAsync();
                     await new NpgsqlCommand($"GRANT app_plataforma, app_medicitas, app_admin_clinica, app_recepcion, app_profesional TO {identifier}", conn).ExecuteNonQueryAsync();
+
+                    // E2-1 / E2-10: Cuenta dedicada de extraccion OLAP con permisos minimos (solo vistas sin PII)
+                    var olapUser = config["OLAP_DB_USER"] ?? "medicitas_olap";
+                    var olapPassword = config["OLAP_DB_PASSWORD"];
+                    if (!string.IsNullOrWhiteSpace(olapPassword))
+                    {
+                        if (olapUser == (config["DB_BOOTSTRAP_USER"] ?? "postgres") || olapUser == user)
+                            throw new InvalidOperationException("La extraccion OLAP requiere un usuario dedicado distinto de postgres y de la aplicacion.");
+                        await using var olapExists = new NpgsqlCommand("SELECT EXISTS(SELECT FROM pg_roles WHERE rolname = @user)", conn);
+                        olapExists.Parameters.AddWithValue("user", olapUser);
+                        var olapOp = (bool)(await olapExists.ExecuteScalarAsync())! ? "ALTER" : "CREATE";
+                        var olapIdent = new NpgsqlCommandBuilder().QuoteIdentifier(olapUser);
+                        var olapLiteral = "'" + olapPassword.Replace("'", "''") + "'";
+                        await new NpgsqlCommand($"{olapOp} ROLE {olapIdent} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE INHERIT NOBYPASSRLS PASSWORD {olapLiteral}", conn).ExecuteNonQueryAsync();
+                        await new NpgsqlCommand($"GRANT app_olap_extractor TO {olapIdent}", conn).ExecuteNonQueryAsync();
+                    }
                 }
                 finally
                 {
