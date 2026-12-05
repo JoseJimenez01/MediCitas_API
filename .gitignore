@@ -78,4 +78,10 @@ venv/
 __pycache__/
 *.py[cod]
 .pytest_cache/
-olap/data/
+analytics/pipelines/olap/data/
+
+# Datos generados del stack analítico: viven en volúmenes/montajes, no en Git
+analytics/metastore/metastore_db/
+analytics/metastore/test-write
+analytics/warehouse/*
+!analytics/warehouse/.gitkeep

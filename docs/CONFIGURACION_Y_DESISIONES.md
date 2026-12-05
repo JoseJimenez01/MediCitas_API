@@ -82,6 +82,11 @@ Superset solo consume Spark SQL por el Thrift Server (HiveServer2); el motor es 
 | `spark-thrift-server` | Endpoint HiveServer2 en `SPARK_THRIFT_PORT`, mismo catálogo y volumen que los jobs |
 | `superset` | UI en `SUPERSET_PORT`; lleva el driver `pyhive` instalado en la imagen |
 | `airflow` | `airflow standalone` en `AIRFLOW_PORT`; DAGs con PySpark 3.5.10 sobre `olap_data` |
+| `olap-extractor` / `warehouse` | Perfil `olap`; extracción y publicación por CLI/backfill sobre `olap_publication` |
+
+La API no declara dependencia de ningún servicio analítico: si Spark, Superset o
+Airflow caen, el servicio REST sigue arrancando. El detalle del flujo está en
+[`OLAP.md`](OLAP.md).
 
 En Superset, crear la conexión **Spark SQL** con:
 

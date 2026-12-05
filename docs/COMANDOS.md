@@ -20,7 +20,7 @@ docker compose up -d --build
 
 Este único comando:
 
-1. crea la red, los **volúmenes** (`postgres_data`, `olap_data`, `superset_home`, `airflow_home`) y los servicios (`bd`, `redis`, `auth`, `api`, Spark, Hive Metastore, Superset y Airflow);
+1. crea la red, los **volúmenes** (`postgres_data`, `olap_data`, `olap_publication`, `superset_home`, `airflow_home`) y los servicios (`bd`, `redis`, `auth`, `api`, Spark, Hive Metastore, Superset y Airflow); `olap-extractor` y `warehouse` requieren el perfil `olap`;
 2. inicia **PostgreSQL** y **Redis** y espera a que estén sanos;
 3. inicializa la base `keycloakdb` (script `db/init`) e inicia **Keycloak**, que importa
    el realm versionado `keycloak/realm-export.json` (`--import-realm`);
@@ -85,7 +85,7 @@ docker build --target tests -t medicitas-tests . && docker run --rm --network ho
 o usando:
 
 ```bash
-docker compose run --rm tests
+./scripts/test.sh   # equivalente: docker compose -f docker-compose.yml -f docker-compose.tests.yml --profile tests run --build --rm tests
 ```
 
 O con el SDK de .NET 8 instalado localmente:

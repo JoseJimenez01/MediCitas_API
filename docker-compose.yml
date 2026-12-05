@@ -173,23 +173,21 @@ services:
   spark-thrift-server:
     container_name: spark-thrift-server
     image: apache/spark:${TAG_SPARK:-3.5.10}
-    command:
-    - /opt/spark/sbin/start-thriftserver.sh
-    - --master
-    - spark://spark-master:7077
-    - --conf
-    - spark.sql.warehouse.dir=/opt/warehouse
-    - --conf
-    - spark.hadoop.hive.metastore.uris=thrift://hive-metastore:9083
-    - --hiveconf
-    - hive.server2.thrift.bind.host=0.0.0.0
-    - --hiveconf
-    - hive.server2.thrift.port=10000
+    entrypoint:
+    - bash
+    - /opt/medicitas/thrift/start-thrift.sh
+    command: []
     environment:
       SPARK_NO_DAEMONIZE: '1'
+      MEDICITAS_CONTROL: /opt/medicitas/control
+      PYTHONPATH: /opt/medicitas/pipelines
     volumes:
     - ./analytics/warehouse:/opt/warehouse
     - olap_data:/opt/medicitas/olap
+    - ./analytics/pipelines:/opt/medicitas/pipelines:ro
+    - ./analytics/sql:/opt/medicitas/sql:ro
+    - ./analytics/thrift:/opt/medicitas/thrift:ro
+    - olap_publication:/opt/medicitas/control
     depends_on:
       spark-master:
         condition: service_healthy
@@ -200,9 +198,9 @@ services:
     healthcheck:
       test:
       - CMD
-      - bash
-      - -ec
-      - exec 3<>/dev/tcp/127.0.0.1/10000
+      - python3
+      - /opt/medicitas/thrift/gate.py
+      - health
       interval: 10s
       timeout: 5s
       retries: 30
@@ -211,15 +209,19 @@ services:
     container_name: superset
     build:
       context: .
-      dockerfile: analytics/superset/Dockerfile.superset
+      dockerfile: analytics/images/superset/Dockerfile
       args:
         SUPERSET_VERSION: ${TAG_SUPERSET:-4.1.1}
     environment:
       SUPERSET_SECRET_KEY: ${SUPERSET_SECRET_KEY:?}
       SUPERSET__SQLALCHEMY_DATABASE_URI: sqlite:////app/superset_home/superset.db
       ADMIN_PASSWORD: ${SUPERSET_ADMIN_PASSWORD:?}
+      SUPERSET_CONFIG_PATH: /opt/medicitas/superset/superset_config.py
+      MEDICITAS_CONTROL: /opt/medicitas/control
     volumes:
     - superset_home:/app/superset_home
+    - ./analytics/superset:/opt/medicitas/superset:ro
+    - olap_publication:/opt/medicitas/control:ro
     depends_on:
       spark-thrift-server:
         condition: service_healthy
@@ -240,7 +242,7 @@ services:
     user: root
     build:
       context: .
-      dockerfile: analytics/airflow/Dockerfile.airflow
+      dockerfile: analytics/images/airflow/Dockerfile
       args:
         AIRFLOW_VERSION: ${TAG_AIRFLOW:-3.4.0}
     entrypoint: /usr/local/bin/airflow-entrypoint.sh
@@ -249,10 +251,14 @@ services:
       AIRFLOW__CORE__LOAD_EXAMPLES: 'False'
       AIRFLOW_ADMIN_USER: ${AIRFLOW_ADMIN_USER:?}
       AIRFLOW_ADMIN_PASSWORD: ${AIRFLOW_ADMIN_PASSWORD:?}
+      MEDICITAS_CONTROL: /opt/medicitas/control
+      PYTHONPATH: /opt/medicitas/pipelines
     volumes:
     - airflow_home:/opt/airflow
-    - ./analytics/airflow/dag:/opt/airflow/dags
+    - ./analytics/dags:/opt/airflow/dags
+    - ./analytics/pipelines:/opt/medicitas/pipelines:ro
     - olap_data:/opt/medicitas/olap
+    - olap_publication:/opt/medicitas/control
     depends_on:
       spark-master:
         condition: service_healthy
@@ -279,18 +285,6 @@ services:
       auth:
         condition: service_healthy
       redis:
-        condition: service_healthy
-      hive-metastore:
-        condition: service_healthy
-      spark-master:
-        condition: service_healthy
-      spark-worker:
-        condition: service_healthy
-      spark-thrift-server:
-        condition: service_healthy
-      superset:
-        condition: service_healthy
-      airflow:
         condition: service_healthy
     environment:
       ASPNETCORE_URLS: http://+:8080
@@ -360,9 +354,12 @@ services:
   olap-extractor:
     build:
       context: .
-      dockerfile: olap/extract/Dockerfile
+      dockerfile: analytics/images/extractor/Dockerfile
     profiles:
     - olap
+    entrypoint:
+    - python
+    - /opt/medicitas/pipelines/extractor_con_bloqueo.py
     environment:
       POSTGRES_HOST: bd
       POSTGRES_PORT: '5432'
@@ -370,6 +367,7 @@ services:
       OLAP_DB_USER: ${OLAP_DB_USER:-medicitas_olap}
       OLAP_DB_PASSWORD: ${OLAP_DB_PASSWORD:?}
       OLAP_DATA_DIR: /opt/medicitas/olap
+      MEDICITAS_CONTROL: /opt/medicitas/control
       TEST_API_BASE_URL: http://api:8080
       TEST_KEYCLOAK_TOKEN_URL: http://auth:8080/realms/medicitas/protocol/openid-connect/token
       TEST_CLIENT_ID: medicitas-api
@@ -378,6 +376,8 @@ services:
       TEST_DB_ADMIN_PASSWORD: ${POSTGRES_PASSWORD}
     volumes:
     - olap_data:/opt/medicitas/olap
+    - ./analytics/pipelines:/opt/medicitas/pipelines:ro
+    - olap_publication:/opt/medicitas/control
     depends_on:
       api:
         condition: service_healthy
@@ -386,8 +386,42 @@ services:
       bd:
         condition: service_healthy
 
+  # Publicación manual / backfill del modelo dimensional. El DAG llamará a la
+  # misma lógica; este servicio permite recuperar un journal interrumpido.
+  warehouse:
+    image: apache/spark:${TAG_SPARK:-3.5.10}
+    user: '0:0'
+    profiles:
+    - olap
+    entrypoint:
+    - /opt/spark/bin/spark-submit
+    - --master
+    - local[2]
+    - --conf
+    - spark.ui.enabled=false
+    - --conf
+    - spark.sql.shuffle.partitions=8
+    - --conf
+    - spark.hadoop.hive.metastore.uris=thrift://hive-metastore:9083
+    - /opt/medicitas/pipelines/warehouse.py
+    command:
+    - --help
+    environment:
+      MEDICITAS_CONTROL: /opt/medicitas/control
+      PYTHONPATH: /opt/medicitas/pipelines
+    volumes:
+    - ./analytics/pipelines:/opt/medicitas/pipelines:ro
+    - ./analytics/sql:/opt/medicitas/sql:ro
+    - ./analytics/warehouse:/opt/warehouse
+    - olap_data:/opt/medicitas/olap
+    - olap_publication:/opt/medicitas/control
+    depends_on:
+      hive-metastore:
+        condition: service_healthy
+
 volumes:
   postgres_data: null
   superset_home: null
   airflow_home: null
   olap_data: null
+  olap_publication: null

@@ -2,7 +2,8 @@
 
 Este documento describe la implementación del stack analítico, la compatibilidad entre
 versiones y las decisiones que explican por qué **ya no existe** el contenedor
-`analytics-postgres` y por qué quedan **dos Dockerfiles propios** (Superset y Airflow).
+`analytics-postgres` y por qué los tres Dockerfiles propios viven ahora en
+`analytics/images/` (Superset, Airflow y extractor).
 
 ---
 
@@ -52,8 +53,14 @@ hive://hive@spark-thrift-server:10000/default
 | `spark-thrift-server` | Endpoint HiveServer2 de Spark SQL | `${SPARK_THRIFT_PORT:-10000}` |
 | `superset` | UI y metadatos SQLite | `${SUPERSET_PORT:-8088}` |
 | `airflow` | Orquestación y transformación PySpark | UI `${AIRFLOW_PORT:-8085}` |
+| `olap-extractor` (perfil `olap`) | Extracción incremental del OLTP a `raw/` | solo `run` |
+| `warehouse` (perfil `olap`) | Publicación y backfill del modelo dimensional | solo `run` |
 
-La API depende de los seis servicios con `condition: service_healthy`.
+La API depende únicamente de `bd`, `auth` y `redis`; cada servicio analítico gestiona
+sus propias dependencias. El protocolo de publicación (journal `publishing.json` y
+bloqueos `queries.lock`) está activo **por defecto**: el gate de Thrift y la
+configuración de Superset que lo respeta están integrados en `docker-compose.yml`,
+sin necesidad de un archivo overlay.
 
 ### Zona persistente compartida
 
@@ -72,9 +79,11 @@ compartida por `olap-extractor`, Airflow, Spark y el metastore:
 └── curated/                 # tablas Parquet resultantes de la transformacion
 ```
 
-El DAG `analytics/airflow/dag/olap_raw_to_curated.py` lee los lotes con
+El DAG heredado `analytics/dags/olap_raw_to_curated.py` lee los lotes con
 `status="COMPLETE"`, deduplica `citas` por `(id_clinica, id_cita)` conservando la mayor
-`version`, y escribe las tablas en `curated/` con PySpark. El metastore mantiene su
+`version`, y escribe las tablas en `curated/` con PySpark. **Está pendiente de conectar
+con la extracción y con la publicación al datawarehouse**; el flujo canónico se describe
+en [`OLAP.md`](OLAP.md). El metastore mantiene su
 catálogo Derby en `analytics/metastore/` y las tablas gestionadas de Hive siguen en
 `analytics/warehouse/` (`/opt/warehouse`), montado también en Spark.
 
@@ -120,7 +129,7 @@ hace falta: Derby viene en la distribución de Hive, así que también se elimin
 
 La imagen de **producción** `apache/superset:4.1.1` solo trae `/usr/bin/run-server.sh`:
 no incluye `docker-init.sh` ni `docker-bootstrap.sh` (eso pertenece al target `dev`) y no
-trae driver para Spark SQL. `analytics/superset/Dockerfile.superset`:
+trae driver para Spark SQL. `analytics/images/superset/Dockerfile`:
 
 - instala `pyhive`, `thrift`, `pure-sasl` y `thrift-sasl` (con `--no-deps` para no
   compilar la extensión C de `sasl`, que requiere `g++` y no está en la imagen);
@@ -135,7 +144,7 @@ cada arranque y depende de red).
 ## 5. ¿Por qué un Dockerfile para Airflow?
 
 La imagen oficial `apache/airflow:3.4.0-python3.12` no trae Java ni el provider de Spark,
-así que no puede ejecutar PySpark. `analytics/airflow/Dockerfile.airflow`:
+así que no puede ejecutar PySpark. `analytics/images/airflow/Dockerfile`:
 
 - instala `openjdk-21-jre-headless` (Debian trixie, base de Airflow 3.4, ya no trae
   Java 17; Spark 3.5.1+ soporta Java 21);

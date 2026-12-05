@@ -43,4 +43,6 @@ Thumbs.db
 venv/
 **/__pycache__/
 .pytest_cache/
-olap/data/
+analytics/pipelines/olap/data/
+analytics/metastore/
+analytics/warehouse/*

@@ -35,7 +35,7 @@ ordenan el arranque.
 **Puertos publicados al host:** API en `http://localhost:8080`, Keycloak en
 `http://localhost:8081`, PostgreSQL en `localhost:5432`.
 
-Documentación complementaria: [`docs/COMANDOS.md`](docs/COMANDOS.md) (comandos), [`docs/INFORME_PRUEBAS.md`](docs/INFORME_PRUEBAS.md) (informe de pruebas), [`docs/CONFIGURACION_Y_DESISIONES.md`](docs/CONFIGURACION_Y_DESISIONES.md) (configuración y decisiones), [`docs/DISENO.md`](docs/DISENO.md) (diseño de la base de datos), [`docs/ANALITICA.md`](docs/ANALITICA.md) y [`docs/EXTRACCION_OLAP.md`](docs/EXTRACCION_OLAP.md) (stack analítico).
+Documentación complementaria: [`docs/COMANDOS.md`](docs/COMANDOS.md) (comandos), [`docs/INFORME_PRUEBAS.md`](docs/INFORME_PRUEBAS.md) (informe de pruebas), [`docs/CONFIGURACION_Y_DESISIONES.md`](docs/CONFIGURACION_Y_DESISIONES.md) (configuración y decisiones), [`docs/DISENO.md`](docs/DISENO.md) (diseño de la base de datos), [`docs/ANALITICA.md`](docs/ANALITICA.md), [`docs/OLAP.md`](docs/OLAP.md), [`docs/EXTRACCION_OLAP.md`](docs/EXTRACCION_OLAP.md) y [`docs/WAREHOUSE_OLAP.md`](docs/WAREHOUSE_OLAP.md) (stack analítico).
 
 ---
 
@@ -66,7 +66,7 @@ docker compose up -d --build
 
 Este único comando:
 
-1. crea la red, los **volúmenes** (`postgres_data`, `olap_data`, `superset_home`, `airflow_home`) y los servicios (`bd`, `redis`, `auth`, `api`, Spark, Hive Metastore, Superset y Airflow);
+1. crea la red, los **volúmenes** (`postgres_data`, `olap_data`, `olap_publication`, `superset_home`, `airflow_home`) y los servicios (`bd`, `redis`, `auth`, `api`, Spark, Hive Metastore, Superset y Airflow). `olap-extractor` y `warehouse` están tras el perfil `olap`;
 2. inicia **PostgreSQL** y **Redis** y espera a que estén sanos;
 3. inicializa la base `keycloakdb` (script `db/init`) e inicia **Keycloak**, que importa
    el realm versionado `keycloak/realm-export.json` (`--import-realm`);
@@ -186,51 +186,95 @@ Esta sección presenta de forma resumida el informe de pruebas del servicio: las
 
 ## 3. Parte OLAP
 
-Contenido pendiente de documentar (implementación en curso).
+Todo el stack analítico está centralizado en [`analytics/`](analytics/README.md).
+La guía canónica es [`docs/OLAP.md`](docs/OLAP.md); el detalle por etapa está en
+[`docs/EXTRACCION_OLAP.md`](docs/EXTRACCION_OLAP.md),
+[`docs/WAREHOUSE_OLAP.md`](docs/WAREHOUSE_OLAP.md) y
+[`docs/ANALITICA.md`](docs/ANALITICA.md).
 
 ### 3.1. Diagrama de arquitectura (OLAP)
 
-Pendiente de documentar (implementación en curso).
+```text
+OLTP PostgreSQL (bd)
+  └─ vistas sin PII + cambio_seq ──> olap-extractor ──> olap_data/raw/<batch>/
+                                                    └─> state/watermarks.json
+                                          │ (pendiente de cablear en el DAG)
+                                          ▼
+                             Spark: validación y transformación
+                                          ▼
+                    publicación atómica (publishing.json + queries.lock)
+                                          ▼
+                       Spark SQL / Hive (medicitas_olap) ──> Superset
+```
+
+Hoy la extracción y la publicación se ejecutan por CLI con `--profile olap`. El DAG
+`analytics/dags/olap_raw_to_curated.py` transforma `raw → curated`, pero **aún no
+encadena las fases**: su integración se documenta en `docs/OLAP.md` y queda para la
+siguiente iteración.
 
 ### 3.2. Esquemas de extracción
 
-Pendiente de documentar (implementación en curso).
+Cuatro Parquet (`citas`, `clinicas`, `servicios`, `profesionales`) con esquema Arrow
+explícito `1.0.0`, `_MANIFEST.json` con SHA-256 y conteos, y cero columnas PII.
+Definidos en `analytics/pipelines/olap/extract/schemas.py`.
 
 ### 3.3. Modelo dimensional y su diccionario
 
-Pendiente de documentar (implementación en curso).
+`fact_cita` más `dim_clinica`, `dim_profesional`, `dim_servicio` y `dim_fecha`, con
+claves sustitutas y vistas `v_citas` / `v_ultima_carga`. Diccionario completo en
+[`docs/WAREHOUSE_OLAP.md`](docs/WAREHOUSE_OLAP.md#modelo-dimensional).
 
 ### 3.4. Descripción del DAG
 
-Pendiente de documentar (implementación en curso).
+Airflow 3.4 en modo `standalone` con `analytics/dags` montado como `/opt/airflow/dags`.
+El DAG heredado publica `curated/` con PySpark; el DAG unificado (extracción →
+validación → transformación → publicación → verificación) está pendiente, con
+`max_active_runs=1` para no competir por `olap_data`.
 
 ### 3.5. Fórmulas de indicadores
 
-Pendiente de documentar (implementación en curso).
+Citas por estado y periodo; ausentismo `100 × ausentes / (atendidas + ausentes)`;
+cancelación `100 × canceladas / (reservadas + atendidas + ausentes + canceladas)`;
+anticipación en horas. SQL en `analytics/sql/indicadores.sql`.
 
 ### 3.6. Justificación de las decisiones
 
-Pendiente de documentar (implementación en curso).
+Metastore Derby embebido (sin segundo PostgreSQL), metadatos de Superset en SQLite,
+Spark 3.5.10 como único motor de consulta, y gate de Thrift + configuración de
+Superset integrados en el Compose base. La API ya no depende de los servicios
+analíticos. Detalles en [`docs/ANALITICA.md`](docs/ANALITICA.md).
 
 ### 3.7. Particionamiento y ubicaciones Parquet
 
-Pendiente de documentar (implementación en curso).
+`fact_cita` se particiona por `mes_atencion` (calendario local de la clínica). Cada
+publicación escribe una generación nueva en `analytics/warehouse/` (`/opt/warehouse`)
+y cambia la ubicación de la tabla en el catálogo.
 
-### 3.8. Validaciones de integridad y protocolo de publicación y recuperación de particiones
+### 3.8. Validaciones de integridad y protocolo de publicación y recuperación
 
-Pendiente de documentar (implementación en curso).
+Se verifican hashes, esquemas, conteos, nulos, claves duplicadas y foreign keys antes
+de publicar. `publishing.json` registra el progreso por partición; `queries.lock`
+bloquea lecturas nuevas mientras se cambian ubicaciones y `--recover` reanuda una
+publicación interrumpida.
 
 ### 3.9. Corte inicial/incremental, idempotencia, orden, fallas y política de aislamiento
 
-Pendiente de documentar (implementación en curso).
+La ventana `(from_cambio_seq, cutoff_seq]` con `LOCK TABLE cita IN SHARE MODE` evita
+huecos por commits tardíos y empates de timestamp. `extraction` y `warehouse` son
+puntos de control independientes; repetir un lote es idempotente y un corte obsoleto
+se descarta sin revertir el estado publicado.
 
 ### 3.10. Matriz requisito–prueba–evidencia
 
-Pendiente de documentar (implementación en curso).
+E2-1/E2-2/E2-3/E2-10 y CA2/CA4 en [`docs/EXTRACCION_OLAP.md`](docs/EXTRACCION_OLAP.md);
+E2-7/E2-8/E2-9 en [`docs/WAREHOUSE_OLAP.md`](docs/WAREHOUSE_OLAP.md#verificación).
+La trazabilidad general está en [`docs/INFORME_PRUEBAS.md`](docs/INFORME_PRUEBAS.md).
 
 ### 3.11. Informe de rendimiento: condiciones, datos, resultados y limitaciones
 
-Pendiente de documentar (implementación en curso).
+`docs/WAREHOUSE_OLAP.md` registra la evidencia de 61 425 citas, el filtro de partición
+y la reconciliación tras recuperación (61 426). No se han ejecutado nuevas mediciones
+de rendimiento en este entorno tras la reorganización.
 
 ---
 
@@ -244,11 +288,18 @@ Pendiente de documentar (implementación en curso).
 ├── .dockerignore              # excluye de la imagen lo que no corresponde
 ├── .gitignore                 # .env, bin/obj, etc. fuera del repositorio
 ├── db/init/01-keycloak-db.sql # base exclusiva de Keycloak (1er arranque del volumen)
-├── analytics/
-│   ├── airflow/               # imagen con PySpark + DAGs de transformacion OLAP
-│   ├── metastore/             # catalogo Derby embebido del Hive Metastore
-│   ├── superset/              # imagen con PyHive + bootstrap de Superset
-│   └── warehouse/             # tablas gestionadas de Hive, compartidas con Spark
+├── analytics/                 # único lugar del stack analítico (antes olap/ + e2-07-09/)
+│   ├── README.md              # arquitectura, comandos y estado del pipeline
+│   ├── dags/                  # DAGs de Airflow (montado en /opt/airflow/dags)
+│   ├── pipelines/             # paquete compartido: extractor, estado, validación, carga
+│   │   └── olap/extract/      # extracción incremental (antes olap/extract/)
+│   ├── images/                # Dockerfiles de Airflow, Superset y extractor
+│   ├── sql/                   # catálogo Hive e indicadores
+│   ├── superset/              # configuración y dashboard importable
+│   ├── thrift/                # gate de publicación + arranque del Thrift Server
+│   ├── tests/                 # pruebas de extracción y pipeline
+│   ├── metastore/             # catálogo Derby embebido (generado, no versionar)
+│   └── warehouse/             # tablas gestionadas de Hive (generado, no versionar)
 ├── keycloak/realm-export.json # realm de Keycloak importado al arrancar
 ├── docs/
 │   ├── ANALITICA.md            # stack analítico: Spark, Hive, Superset y Airflow

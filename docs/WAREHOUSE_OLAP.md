@@ -2,23 +2,29 @@
 
 ## Ejecución
 
-Aplica los archivos en la raíz de MediCitas. Si falta `.env`, créalo a partir de `.env.example`. Usa ambos archivos Compose para que el extractor y el publicador compartan el bloqueo del estado.
+Aplica los archivos en la raíz de MediCitas. Si falta `.env`, créalo a partir de `.env.example`. Todo el stack —incluido el gate de Thrift, la configuración de Superset y el volumen `olap_publication`— está en un único `docker-compose.yml`; el extractor y el publicador están tras el perfil `olap` y comparten el bloqueo del estado.
 
 ```sh
-docker compose -f docker-compose.yml -f compose.e2-07-09.yml up -d --build
-docker compose -f docker-compose.yml -f compose.e2-07-09.yml run --build --rm olap-extractor --mode initial --batch-id historico-01
-docker compose -f docker-compose.yml -f compose.e2-07-09.yml run --rm warehouse --batch historico-01
-docker compose -f docker-compose.yml -f compose.e2-07-09.yml exec -T superset superset import-dashboards -p /opt/medicitas/e2-07-09/tablero-superset.zip -u admin
+docker compose up -d --build
+docker compose --profile olap run --build --rm olap-extractor --mode initial --batch-id historico-01
+docker compose --profile olap run --rm warehouse --batch historico-01
+docker compose exec -T superset superset import-dashboards -p /opt/medicitas/superset/dashboards/tablero-superset.zip -u admin
 ```
 
 Si ya existe un histórico crudo completo, omite la extracción e indica su ID al publicador. Aplica un incremento después de modificar citas sintéticas.
 
 ```sh
-docker compose -f docker-compose.yml -f compose.e2-07-09.yml run --rm olap-extractor --mode incremental --batch-id incremento-01
-docker compose -f docker-compose.yml -f compose.e2-07-09.yml run --rm warehouse --batch incremento-01
+docker compose --profile olap run --rm olap-extractor --mode incremental --batch-id incremento-01
+docker compose --profile olap run --rm warehouse --batch incremento-01
 ```
 
-El DAG puede llamar esos mismos servicios y pasar al publicador el ID devuelto por el extractor. El contrato vigente es el [lote crudo 1.0.0](EXTRACCION_OLAP.md), con cuatro Parquet, `_MANIFEST.json` y `state/watermarks.json` en `olap_data`. El extractor lee el OLTP `bd`. `analytics-db` conserva los catálogos de Hive y Superset. Los datos analíticos viven en `analytics/warehouse`, montado como `/opt/warehouse`.
+El DAG actual (`analytics/dags/olap_raw_to_curated.py`) todavía **no** encadena estas
+etapas: su conexión con la extracción y con la publicación está pendiente
+(ver [`OLAP.md`](OLAP.md)). El contrato vigente es el [lote crudo 1.0.0](EXTRACCION_OLAP.md),
+con cuatro Parquet, `_MANIFEST.json` y `state/watermarks.json` en `olap_data`. El extractor
+lee el OLTP `bd`. El catálogo Hive es Derby embebido en `analytics/metastore/` (no existe
+`analytics-db`); los metadatos de Superset viven en `superset_home`. Los datos analíticos
+viven en `analytics/warehouse`, montado como `/opt/warehouse`.
 
 ## Modelo dimensional
 
@@ -41,7 +47,7 @@ Spark verifica hashes, columnas, conteos, claves únicas, campos obligatorios y 
 4. Para simular una interrupción, agrega `--fail-after-partitions 1` al primer intento de publicar un lote nuevo con cambios. Thrift cierra la conexión y Superset devuelve HTTP 503 en solicitudes de datos. Ejecuta la recuperación y actualiza el tablero.
 
 ```sh
-docker compose -f docker-compose.yml -f compose.e2-07-09.yml run --rm warehouse --recover
+docker compose --profile olap run --rm warehouse --recover
 ```
 
 ## Consultas y dashboard
@@ -58,7 +64,7 @@ Usa el [dashboard](http://localhost:8088/superset/dashboard/medicitas-olap/) con
 Un denominador vacío devuelve `NULL`. El extremo superior del periodo es exclusivo en las consultas SQL.
 
 ```sh
-docker compose -f docker-compose.yml -f compose.e2-07-09.yml exec -T spark-thrift-server /opt/spark/bin/beeline -u jdbc:hive2://localhost:10000/medicitas_olap -n hive --hivevar clinica=1 --hivevar desde=2026-10-01 --hivevar hasta=2026-11-01 -f /opt/medicitas/e2-07-09/indicadores.sql
+docker compose exec -T spark-thrift-server /opt/spark/bin/beeline -u jdbc:hive2://localhost:10000/medicitas_olap -n hive --hivevar clinica=1 --hivevar desde=2026-10-01 --hivevar hasta=2026-11-01 -f /opt/medicitas/sql/indicadores.sql
 ```
 
 ## Verificación
