@@ -1,8 +1,8 @@
 """Orquestación del pipeline OLAP: extracción → validación → transformación → carga → verificación.
 
-Estado de esta iteración: ``extraer`` y ``validar`` están cableados; las tres
-tareas restantes son paso-through para confirmar el grafo antes de implementar
-la transformación Spark, la carga y las métricas en los siguientes commits.
+Estado de esta iteración: ``extraer``, ``validar``, ``transformar_spark`` y
+``cargar`` están cableados. ``verificar`` sigue como paso-through hasta la
+siguiente entrega (métricas y consulta de indicadores).
 """
 
 from __future__ import annotations
@@ -11,11 +11,15 @@ from datetime import datetime, timedelta, timezone
 
 from airflow.sdk import Param, dag, get_current_context, task
 
-from config import OLAP_DATA_DIR, OLAP_RAW_DIR
+from config import CONTROL_DIR, OLAP_DATA_DIR, OLAP_RAW_DIR, WAREHOUSE_DIR
 from extract.extractor import run_extraction
 from extract.state import load_state, validate_batch_directory
+from load.publish import document_batch, finish
+from load.publication import initialize_locks, read_json, write_json
+from spark import build_session
+from transform.generation import prepare, stage_incremental
 from validate.batch import load_manifest
-from validate.window import classify_batch
+from validate.window import classify_batch, journal_info
 
 DEFAULT_ARGS = {
     "retries": 2,
@@ -81,26 +85,86 @@ def medicitas_olap():
             "batch_id": batch_id,
             "checksum": checksum,
             "decision": decision["accion"],
+            "manifest": manifest,
             "leidos": manifest.get("row_counts", {}),
             "window": manifest["window"],
         }
 
     @task
     def transformar_spark(validacion: dict) -> dict:
-        """Paso-through: aquí se generará el modelo y la cuarentena con Spark."""
+        """Genera el modelo dimensional, la cuarentena y el journal de publicación."""
+        batch_id = validacion["batch_id"]
+        state_path = OLAP_DATA_DIR / "state" / "watermarks.json"
+        marker = CONTROL_DIR / "publishing.json"
+        initialize_locks(CONTROL_DIR)
+
+        if marker.exists():
+            journal = read_json(marker)
+            return {
+                "batch_id": journal["batch_id"],
+                "estado": "recuperar",
+                "recuperar": True,
+            }
+
+        manifest = validacion["manifest"]
+        checksum = validacion["checksum"]
+        decision = validacion["decision"]
+        info = journal_info(batch_id, manifest, checksum)
+        if decision in ("ya_aplicado", "obsoleto"):
+            if decision == "obsoleto":
+                document_batch(state_path, dict(info, obsolete=True))
+            return {"batch_id": batch_id, "estado": decision, "recuperar": False}
+
+        spark = build_session("medicitas-olap-transform")
+        try:
+            directory = OLAP_RAW_DIR / batch_id
+            if decision == "inicial":
+                snapshot = prepare(
+                    spark,
+                    WAREHOUSE_DIR / "medicitas_e2_initial",
+                    directory,
+                    manifest,
+                    checksum,
+                )
+                info.update(
+                    entries=[],
+                    expected=snapshot["citas"],
+                    applied_rows=snapshot["citas"],
+                    metrics=snapshot.get("metrics", {}),
+                )
+            else:
+                info.update(stage_incremental(spark, WAREHOUSE_DIR, directory, manifest))
+        finally:
+            spark.stop()
+
+        write_json(marker, info)
         return {
-            "batch_id": validacion["batch_id"],
-            "estado": "paso_through",
-            "recibido": validacion["batch_id"],
+            "batch_id": batch_id,
+            "estado": "generado",
+            "recuperar": False,
+            "expected": info["expected"],
+            "metricas": info.get("metrics", {}),
         }
 
     @task
     def cargar(transformacion: dict) -> dict:
-        """Paso-through: aquí se publicará el journal con `load.publish.finish`."""
+        """Publica el journal con `finish()`, reanudando una publicación interrumpida."""
+        batch_id = transformacion["batch_id"]
+        if transformacion["estado"] not in ("generado", "recuperar"):
+            return {"batch_id": batch_id, "estado": transformacion["estado"], "saltado": True}
+
+        state_path = OLAP_DATA_DIR / "state" / "watermarks.json"
+        initialize_locks(CONTROL_DIR)
+        journal = read_json(CONTROL_DIR / "publishing.json")
+        spark = build_session("medicitas-olap-load")
+        try:
+            finish(spark, WAREHOUSE_DIR, CONTROL_DIR, state_path, journal, 0)
+        finally:
+            spark.stop()
         return {
-            "batch_id": transformacion["batch_id"],
-            "estado": "paso_through",
-            "recibido": transformacion["batch_id"],
+            "batch_id": batch_id,
+            "estado": "aplicado",
+            "recuperar": transformacion.get("recuperar", False),
         }
 
     @task
@@ -111,6 +175,7 @@ def medicitas_olap():
             "batch_id": carga["batch_id"],
             "estado": "paso_through",
             "periodo": [params.get("periodo_desde"), params.get("periodo_hasta")],
+            "carga": carga["estado"],
         }
 
     extraido = extraer()
