@@ -74,35 +74,9 @@ services:
       interval: 5s
       timeout: 3s
       retries: 20
-  analytics-db:
-    container_name: analytics-postgres
-    image: postgres:${TAG_PG:-16-alpine}
-    environment:
-      POSTGRES_USER: ${ANALYTICS_PG_USER:?}
-      POSTGRES_PASSWORD: ${ANALYTICS_PG_PASSWORD:?}
-      POSTGRES_DB: ${HIVE_METASTORE_DB:?}
-      SUPERSET_DB_USER: ${SUPERSET_DB_USER:?}
-      SUPERSET_DB_PASSWORD: ${SUPERSET_DB_PASSWORD:?}
-      SUPERSET_DB: ${SUPERSET_DB:?}
-    volumes:
-    - analytics_postgres_data:/var/lib/postgresql/data
-    - ./db/analytics-init:/docker-entrypoint-initdb.d:ro
-    ports:
-    - ${ANALYTICS_PG_PORT:-5433}:5432
-    healthcheck:
-      test:
-      - CMD-SHELL
-      - pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"
-      interval: 5s
-      timeout: 3s
-      retries: 20
   hive-metastore:
     container_name: hive-metastore
-    build:
-      context: .
-      dockerfile: analytics/hive/Dockerfile.hive
-      args:
-        HIVE_VERSION: ${TAG_HIVE:-3.1.3}
+    image: apache/hive:${TAG_HIVE:-3.1.3}
     entrypoint:
     - bash
     - -ec
@@ -111,10 +85,8 @@ services:
       cat > /tmp/hive-conf/hive-site.xml <<EOF
       <?xml version="1.0"?>
       <configuration>
-        <property><name>javax.jdo.option.ConnectionURL</name><value>jdbc:postgresql://analytics-db:5432/$${HIVE_METASTORE_DB}</value></property>
-        <property><name>javax.jdo.option.ConnectionDriverName</name><value>org.postgresql.Driver</value></property>
-        <property><name>javax.jdo.option.ConnectionUserName</name><value>$${ANALYTICS_PG_USER}</value></property>
-        <property><name>javax.jdo.option.ConnectionPassword</name><value>$${ANALYTICS_PG_PASSWORD}</value></property>
+        <property><name>javax.jdo.option.ConnectionURL</name><value>jdbc:derby:/var/lib/hive/metastore/metastore_db;create=true</value></property>
+        <property><name>javax.jdo.option.ConnectionDriverName</name><value>org.apache.derby.jdbc.EmbeddedDriver</value></property>
         <property><name>hive.metastore.uris</name><value>thrift://hive-metastore:9083</value></property>
         <property><name>hive.metastore.warehouse.dir</name><value>/opt/warehouse</value></property>
         <property><name>hive.exec.scratchdir</name><value>/tmp/hive-scratch</value></property>
@@ -124,22 +96,18 @@ services:
       EOF
       rm -f "$${HIVE_HOME}/conf/hive-site.xml"
       export HIVE_CUSTOM_CONF_DIR=/tmp/hive-conf
-      if ! HIVE_CONF_DIR=/tmp/hive-conf "$${HIVE_HOME}/bin/schematool" -dbType postgres -info 2>/dev/null | grep -q 'Metastore schema version:[[:space:]]*3\.1\.0'; then
-        HIVE_CONF_DIR=/tmp/hive-conf "$${HIVE_HOME}/bin/schematool" -dbType postgres -initSchema
+      if ! HIVE_CONF_DIR=/tmp/hive-conf "$${HIVE_HOME}/bin/schematool" -dbType derby -info 2>/dev/null | grep -q 'Metastore schema version:[[:space:]]*3\.1\.0'; then
+        HIVE_CONF_DIR=/tmp/hive-conf "$${HIVE_HOME}/bin/schematool" -dbType derby -initSchema
       fi
       export IS_RESUME=true
       exec /entrypoint.sh
     environment:
       SERVICE_NAME: metastore
-      DB_DRIVER: postgres
-      HIVE_METASTORE_DB: ${HIVE_METASTORE_DB:?}
-      ANALYTICS_PG_USER: ${ANALYTICS_PG_USER:?}
-      ANALYTICS_PG_PASSWORD: ${ANALYTICS_PG_PASSWORD:?}
+      DB_DRIVER: derby
     volumes:
+    - ./analytics/metastore:/var/lib/hive/metastore
     - ./analytics/warehouse:/opt/warehouse
-    depends_on:
-      analytics-db:
-        condition: service_healthy
+    - olap_data:/opt/medicitas/olap
     healthcheck:
       test:
       - CMD
@@ -164,6 +132,7 @@ services:
     - '8080'
     volumes:
     - ./analytics/warehouse:/opt/warehouse
+    - olap_data:/opt/medicitas/olap
     ports:
     - ${SPARK_MASTER_UI_PORT:-8082}:8080
     healthcheck:
@@ -187,6 +156,7 @@ services:
     - '8081'
     volumes:
     - ./analytics/warehouse:/opt/warehouse
+    - olap_data:/opt/medicitas/olap
     depends_on:
       spark-master:
         condition: service_healthy
@@ -219,6 +189,7 @@ services:
       SPARK_NO_DAEMONIZE: '1'
     volumes:
     - ./analytics/warehouse:/opt/warehouse
+    - olap_data:/opt/medicitas/olap
     depends_on:
       spark-master:
         condition: service_healthy
@@ -245,11 +216,11 @@ services:
         SUPERSET_VERSION: ${TAG_SUPERSET:-4.1.1}
     environment:
       SUPERSET_SECRET_KEY: ${SUPERSET_SECRET_KEY:?}
-      SUPERSET__SQLALCHEMY_DATABASE_URI: postgresql+psycopg2://${SUPERSET_DB_USER}:${SUPERSET_DB_PASSWORD}@analytics-db:5432/${SUPERSET_DB}
+      SUPERSET__SQLALCHEMY_DATABASE_URI: sqlite:////app/superset_home/superset.db
       ADMIN_PASSWORD: ${SUPERSET_ADMIN_PASSWORD:?}
+    volumes:
+    - superset_home:/app/superset_home
     depends_on:
-      analytics-db:
-        condition: service_healthy
       spark-thrift-server:
         condition: service_healthy
     ports:
@@ -264,6 +235,41 @@ services:
       timeout: 5s
       retries: 30
       start_period: 120s
+  airflow:
+    container_name: airflow
+    user: root
+    build:
+      context: .
+      dockerfile: analytics/airflow/Dockerfile.airflow
+      args:
+        AIRFLOW_VERSION: ${TAG_AIRFLOW:-3.4.0}
+    entrypoint: /usr/local/bin/airflow-entrypoint.sh
+    environment:
+      AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_USERS: ${AIRFLOW_ADMIN_USER:?}:admin
+      AIRFLOW__CORE__LOAD_EXAMPLES: 'False'
+      AIRFLOW_ADMIN_USER: ${AIRFLOW_ADMIN_USER:?}
+      AIRFLOW_ADMIN_PASSWORD: ${AIRFLOW_ADMIN_PASSWORD:?}
+    volumes:
+    - airflow_home:/opt/airflow
+    - ./analytics/airflow/dag:/opt/airflow/dags
+    - olap_data:/opt/medicitas/olap
+    depends_on:
+      spark-master:
+        condition: service_healthy
+      hive-metastore:
+        condition: service_healthy
+    ports:
+    - ${AIRFLOW_PORT:-8085}:8080
+    healthcheck:
+      test:
+      - CMD
+      - curl
+      - -f
+      - http://127.0.0.1:8080/api/v2/version
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 120s
   api:
     build:
       context: .
@@ -274,8 +280,6 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
-      analytics-db:
-        condition: service_healthy
       hive-metastore:
         condition: service_healthy
       spark-master:
@@ -285,6 +289,8 @@ services:
       spark-thrift-server:
         condition: service_healthy
       superset:
+        condition: service_healthy
+      airflow:
         condition: service_healthy
     environment:
       ASPNETCORE_URLS: http://+:8080
@@ -382,5 +388,6 @@ services:
 
 volumes:
   postgres_data: null
-  analytics_postgres_data: null
+  superset_home: null
+  airflow_home: null
   olap_data: null

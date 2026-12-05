@@ -1,8 +1,8 @@
-# Stack analítico: Spark + Hive Metastore + Superset
+# Stack analítico: Spark + Hive Metastore + Superset + Airflow
 
-Este documento recoge los detalles técnicos de la integración del stack analítico y, en
-particular, las dos decisiones que suelen generar dudas: **por qué hay un contenedor
-PostgreSQL adicional** y **por qué existen dos Dockerfiles propios**.
+Este documento describe la implementación del stack analítico, la compatibilidad entre
+versiones y las decisiones que explican por qué **ya no existe** el contenedor
+`analytics-postgres` y por qué quedan **dos Dockerfiles propios** (Superset y Airflow).
 
 ---
 
@@ -11,26 +11,30 @@ PostgreSQL adicional** y **por qué existen dos Dockerfiles propios**.
 | Componente | Versión | Imagen |
 |---|---|---|
 | Spark (master, worker y Thrift Server) | `3.5.10` | `apache/spark:3.5.10` |
-| Hive Metastore | `3.1.3` | build local sobre `apache/hive:3.1.3` |
+| Hive Metastore | `3.1.3` | `apache/hive:3.1.3` (imagen oficial) |
 | Superset | `4.1.1` | build local sobre `apache/superset:4.1.1` |
-| PostgreSQL de metadatos | `16-alpine` | `postgres:${TAG_PG}` |
+| Airflow | `3.4.0` | build local sobre `apache/airflow:3.4.0-python3.12` |
+| PySpark en los DAGs | `3.5.10` | instalado en la imagen de Airflow |
+| Provider Spark de Airflow | `5.3.2` | exige `pyspark>=3.5.2` y Airflow `>=2.10` |
 
 Razón de esta combinación:
 
-- Spark 3.5.x compila su cliente Hive contra **Hive 2.3.9** y conserva las llamadas Thrift
-  antiguas (`get_table`, `get_table_objects_by_name`). Hive Metastore 3.1.3 todavía las
-  expone; **Hive 4.x las eliminó** (HIVE-26537) y provoca
-  `TApplicationException: Invalid method name: 'get_table'`. Por eso no se usa Hive 4.
-- Superset 4.1.1 soporta el dialecto `hive://` de **PyHive**, que habla el protocolo
-  HiveServer2 del Spark Thrift Server. El motor de consultas sigue siendo **Spark**;
-  no se incorpora HiveServer2 ni ningún motor Hive independiente.
-- La API .NET 8 **no** consume Spark directamente: no se agregó ODBC/JDBC ni paquetes
-  NuGet al proyecto. Solo se le añadió `depends_on: service_healthy` hacia los nuevos
-  contenedores. Las versiones se eligieron para que el endpoint HiveServer2 sea
-  consumible por clientes .NET/BI estándar sin drivers propietarios en la API.
+- Spark 3.5.x compila su cliente Hive contra **Hive 2.3.9** y usa los métodos Thrift
+  antiguos (`get_table`, `get_table_objects_by_name`). Hive Metastore 3.1.3 los conserva;
+  **Hive 4.x los eliminó** (HIVE-26537) y provoca `Invalid method name: 'get_table'`.
+  Por eso no se usa Hive 4.
+- Superset 4.1.1 usa el dialecto `hive://` de **PyHive** y habla con el Spark Thrift
+  Server por HiveServer2. El motor de consultas es Spark, no Hive.
+- Airflow 3.4.0 es la rama estable actual (la serie 2.x terminó su soporte en abril de
+  2026). Se ejecuta con `airflow standalone`, que concentra scheduler, api-server,
+  dag-processor y triggerer en **un solo contenedor**, como pedía el diseño.
+- El provider `apache-airflow-providers-apache-spark` `6.3.4` exige `pyspark>=4.0` y
+  `pyspark-client`; por eso se fija `5.3.2`, que es compatible con Spark 3.5.10.
+- La API .NET 8 no consume Spark directamente: solo espera a que los servicios estén
+  `healthy`. No se agregó ODBC/JDBC ni paquetes NuGet.
 
-Driver instalado en Superset: `pyhive==0.7.0`, `thrift==0.20.0`, `pure-sasl==0.6.2` y
-`thrift-sasl==0.4.3`. Cadena de conexión:
+Driver de Superset: `pyhive==0.7.0`, `thrift==0.20.0`, `pure-sasl==0.6.2` y
+`thrift-sasl==0.4.3`. Cadena de conexión en Superset:
 
 ```
 hive://hive@spark-thrift-server:10000/default
@@ -42,144 +46,113 @@ hive://hive@spark-thrift-server:10000/default
 
 | Servicio / `container_name` | Función | Puerto host |
 |---|---|---|
-| `analytics-db` / `analytics-postgres` | Metadatos del catálogo Hive y de Superset | `${ANALYTICS_PG_PORT:-5433}` |
-| `hive-metastore` / `hive-metastore` | Catálogo Hive sobre PostgreSQL | solo interno (`9083`) |
-| `spark-master` / `spark-master` | Master Spark standalone | UI `${SPARK_MASTER_UI_PORT:-8082}` |
-| `spark-worker` / `spark-worker` | Worker Spark standalone | solo interno |
-| `spark-thrift-server` / `spark-thrift-server` | Endpoint HiveServer2 de Spark SQL | `${SPARK_THRIFT_PORT:-10000}` |
-| `superset` / `superset` | UI y metadatos de Superset | `${SUPERSET_PORT:-8088}` |
+| `hive-metastore` | Catálogo Hive embebido (Derby) | solo interno (`9083`) |
+| `spark-master` | Master Spark standalone | UI `${SPARK_MASTER_UI_PORT:-8082}` |
+| `spark-worker` | Worker Spark standalone | solo interno |
+| `spark-thrift-server` | Endpoint HiveServer2 de Spark SQL | `${SPARK_THRIFT_PORT:-10000}` |
+| `superset` | UI y metadatos SQLite | `${SUPERSET_PORT:-8088}` |
+| `airflow` | Orquestación y transformación PySpark | UI `${AIRFLOW_PORT:-8085}` |
 
-Datos y metadatos están separados deliberadamente:
+La API depende de los seis servicios con `condition: service_healthy`.
 
-- **Warehouse (datos)**: `analytics/warehouse/`, bind mount compartido por el metastore,
-  master, worker y Thrift Server en `/opt/warehouse`. `spark.sql.warehouse.dir` y
-  `hive.metastore.warehouse.dir` apuntan a esa misma ruta.
-- **Catálogo**: tablas `TBLS`, `DBS`, `PARTITIONS`, etc. en la base `hive_metastore` de
-  `analytics-postgres`.
-- **Metadatos de Superset**: base `superset` en el mismo `analytics-postgres`.
+### Zona persistente compartida
 
-Todos los valores sensibles y las versiones viven en `.env` / `.env.example`:
-`TAG_SPARK`, `TAG_HIVE`, `TAG_SUPERSET`, `ANALYTICS_PG_USER`, `ANALYTICS_PG_PASSWORD`,
-`HIVE_METASTORE_DB`, `SUPERSET_DB*`, `SUPERSET_SECRET_KEY`, `SUPERSET_ADMIN_PASSWORD`,
-`ANALYTICS_PG_PORT`, `SPARK_MASTER_UI_PORT`, `SPARK_THRIFT_PORT` y `SUPERSET_PORT`.
-El compose solo referencia `${VAR}`; no contiene passwords ni tags hardcodeados.
+El volumen `olap_data`, montado en `/opt/medicitas/olap`, es la **única zona de datos**
+compartida por `olap-extractor`, Airflow, Spark y el metastore:
 
-La API depende de los seis servicios con `condition: service_healthy`, igual que ya
-dependía de `bd`, `auth` y `redis`.
+```text
+/opt/medicitas/olap/
+├── raw/<batch_id>/          # lotes COMPLETE de la extraccion (E2-3)
+│   ├── citas.parquet
+│   ├── clinicas.parquet
+│   ├── servicios.parquet
+│   ├── profesionales.parquet
+│   └── _MANIFEST.json
+├── state/                   # watermarks.json y extraction_log.jsonl
+└── curated/                 # tablas Parquet resultantes de la transformacion
+```
+
+El DAG `analytics/airflow/dag/olap_raw_to_curated.py` lee los lotes con
+`status="COMPLETE"`, deduplica `citas` por `(id_clinica, id_cita)` conservando la mayor
+`version`, y escribe las tablas en `curated/` con PySpark. El metastore mantiene su
+catálogo Derby en `analytics/metastore/` y las tablas gestionadas de Hive siguen en
+`analytics/warehouse/` (`/opt/warehouse`), montado también en Spark.
+
+Los metadatos de Superset viven en SQLite dentro del volumen `superset_home`, y los de
+Airflow en SQLite dentro de `airflow_home`. Ninguno de los tres es la fuente de datos
+de Superset: Superset solo consulta Spark SQL por el Thrift Server.
+
+Variables en `.env` / `.env.example` (sin credenciales en el compose):
+`TAG_SPARK`, `TAG_HIVE`, `TAG_SUPERSET`, `TAG_AIRFLOW`, `SUPERSET_SECRET_KEY`,
+`SUPERSET_ADMIN_PASSWORD`, `SUPERSET_PORT`, `SPARK_MASTER_UI_PORT`,
+`SPARK_THRIFT_PORT`, `AIRFLOW_PORT`, `AIRFLOW_ADMIN_USER` y
+`AIRFLOW_ADMIN_PASSWORD`.
 
 ---
 
-## 3. ¿Por qué un segundo contenedor de PostgreSQL?
+## 3. ¿Por qué se eliminó `analytics-postgres`?
 
-`bd` es la base **OLTP** del servicio médico: tiene RLS por `id_clinica`, el role
-`medicitas_app`, los procedimientos `SP_*`, los scripts de `db/init` y los datos seed
-de clínicas/pacientes/citas. Mezclar ahí el catálogo Hive y los metadatos de Superset
-tendría tres problemas:
+El contenedor `analytics-postgres` existió para dar un backend PostgreSQL al metastore y
+un metadata DB a Superset. Se eliminó por decisión del proyecto: la arquitectura OLAP
+debía apoyarse en la **zona persistente compartida** (`olap_data`) y no en una segunda
+base relacional. La reconfiguración quedó así:
 
-1. **Acoplamiento de ciclo de vida**: un `docker compose down -v`, un reset de la OLTP o
-   una migración del esquema médico afectaría también al catálogo y a los dashboards.
-2. **Permisos y RLS**: las tablas del metastore no son tenant tables; meterlas en la base
-   con RLS y roles propios obligaría a relajar la política de seguridad o a crear excepciones.
-3. **Aislamiento de consumo**: Superset no debe poder ver la base clínica "por accidente"
-   al configurar una conexión. El usuario `analytics` solo existe en la base analítica.
-
-El contenedor `analytics-postgres` es liviano, usa credenciales propias y un volumen
-independiente (`analytics_postgres_data`). El script
-`db/analytics-init/01-superset-db.sh` crea el role y la base de Superset en el primer
-arranque del volumen. `SUPERSET__SQLALCHEMY_DATABASE_URI` apunta a esa base; Superset
-**no la consulta como warehouse**, solo como almacén de sus propios metadatos.
-
-Alternativas evaluadas y descartadas:
-
-| Alternativa | Por qué se descartó |
+| Antes | Ahora |
 |---|---|
-| Reutilizar `bd` con bases `hive_metastore` y `superset` | Quita un contenedor, pero acopla catálogo y metadatos al ciclo de vida y a los permisos de la OLTP. |
-| Derby embebido para el metastore + SQLite para Superset | Quita el contenedor, pero Derby es de una sola conexión y SQLite no es recomendable para Superset; es la opción menos robusta. |
+| Metastore sobre PostgreSQL 16 en `analytics-db` | Metastore con **Derby embebido** en `analytics/metastore/`, un único proceso accede por Thrift |
+| Metadatos de Superset en base `superset` | SQLite en `superset_home/superset.db` |
+| Contenedor `analytics-postgres`, volumen `analytics_postgres_data`, puerto `5433`, script `db/analytics-init` | Eliminados |
+| `ANALYTICS_PG_*`, `HIVE_METASTORE_DB`, `SUPERSET_DB*` | Eliminados del `.env`, `.env.example` y del compose |
+
+El driver JDBC de PostgreSQL 42.7.4 que se descargaba en el Dockerfile de Hive ya no
+hace falta: Derby viene en la distribución de Hive, así que también se eliminó
+`analytics/hive/Dockerfile.hive` y el metastore usa la imagen oficial.
+
+> Consecuencia operativa: el catálogo Derby es de un solo escritor (el proceso metastore),
+> lo cual es suficiente porque Spark y Superset hablan con él por Thrift. Los datos están
+> en el volumen compartido, así que `docker compose down -v` borra `olap_data` (raw y
+> curated) pero **no** borra los bind mounts `analytics/metastore` ni
+> `analytics/warehouse`.
 
 ---
 
-## 4. ¿Por qué un Dockerfile para Hive?
+## 4. ¿Por qué un Dockerfile para Superset?
 
-La imagen oficial `apache/hive:3.1.3` incluye `postgresql-9.4.1208.jre7.jar`. Ese driver
-no entiende **SCRAM-SHA-256** (`authentication type 10`), que es el método por defecto
-de PostgreSQL 16. El error era:
+La imagen de **producción** `apache/superset:4.1.1` solo trae `/usr/bin/run-server.sh`:
+no incluye `docker-init.sh` ni `docker-bootstrap.sh` (eso pertenece al target `dev`) y no
+trae driver para Spark SQL. `analytics/superset/Dockerfile.superset`:
 
-```
-org.apache.hadoop.hive.metastore.HiveMetaException: Failed to get schema version.
-Underlying cause: org.postgresql.util.PSQLException : The authentication type 10 is not supported.
-```
+- instala `pyhive`, `thrift`, `pure-sasl` y `thrift-sasl` (con `--no-deps` para no
+  compilar la extensión C de `sasl`, que requiere `g++` y no está en la imagen);
+- copia `superset-entrypoint.sh`, que corre `superset db upgrade`, crea el admin con
+  `ADMIN_PASSWORD` y ejecuta `superset init` antes de arrancar gunicorn.
 
-`analytics/hive/Dockerfile.hive` resuelve eso en tiempo de build:
-
-```dockerfile
-ARG HIVE_VERSION=3.1.3
-FROM apache/hive:${HIVE_VERSION}
-USER root
-ADD https://repo1.maven.org/maven2/org/postgresql/postgresql/42.7.4/postgresql-42.7.4.jar /opt/hive/lib/postgresql-42.7.4.jar
-RUN chmod 644 /opt/hive/lib/postgresql-42.7.4.jar \
- && rm -f /opt/hive/lib/postgresql-9.4.1208.jre7.jar
-USER hive
-```
-
-Detalles no obvios:
-
-- `ADD` desde URL deja el JAR con permisos `600` de root; sin el `chmod 644`, el usuario
-  `hive` da `ClassNotFoundException: org.postgresql.Driver`.
-- Se elimina el JAR viejo para evitar dos implementaciones de `org.postgresql.Driver` en
-  el classpath.
-- No se puede hacer en el `entrypoint` del compose: `/opt/hive/lib` es propiedad de root
-  y la imagen no trae `curl`. En build es reproducible y no depende de red en cada arranque.
-- `HIVE_VERSION` se pasa como build arg desde `TAG_HIVE` del `.env`.
-
-El `entrypoint` del compose genera `hive-site.xml` desde variables de entorno en
-`/tmp/hive-conf` y usa `HIVE_CUSTOM_CONF_DIR` (mecanismo soportado por la imagen).
-Además:
-
-- define `SERVICE_NAME=metastore` (la imagen no lo trae por defecto);
-- usa `hive.exec.scratchdir=/tmp/hive-scratch` porque `/tmp/hive` es de root y no escribible;
-- inicializa el esquema solo si `schematool -info` no reporta la versión `3.1.0`,
-  por lo que sobrevive a reinicios y a `down`/`up`.
-
-Alternativa descartada: configurar `md5` en `analytics-postgres` y rehashear la
-contraseña del usuario en el init. Evita el Dockerfile, pero mantiene el driver 9.4 y es
-más frágil ante futuros cambios de autenticación.
+Alternativa descartada: instalar los pip desde `command:` en el compose (reinstala en
+cada arranque y depende de red).
 
 ---
 
-## 5. ¿Por qué un Dockerfile para Superset?
+## 5. ¿Por qué un Dockerfile para Airflow?
 
-La imagen **de producción** `apache/superset:4.1.1` solo trae `/usr/bin/run-server.sh`.
-No incluye `/app/docker/docker-init.sh` ni `docker-bootstrap.sh` (eso pertenece al target
-`dev` del build de Superset) y, por supuesto, no trae el driver para conectarse a Spark
-SQL. Por eso `analytics/superset/Dockerfile.superset`:
+La imagen oficial `apache/airflow:3.4.0-python3.12` no trae Java ni el provider de Spark,
+así que no puede ejecutar PySpark. `analytics/airflow/Dockerfile.airflow`:
 
-```dockerfile
-ARG SUPERSET_VERSION=4.1.1
-FROM apache/superset:${SUPERSET_VERSION}
-USER root
-RUN pip install --no-cache-dir pyhive==0.7.0 thrift==0.20.0 pure-sasl==0.6.2 \
- && pip install --no-cache-dir --no-deps thrift-sasl==0.4.3
-COPY analytics/superset/superset-entrypoint.sh /usr/local/bin/superset-entrypoint.sh
-RUN chmod +x /usr/local/bin/superset-entrypoint.sh
-USER superset
-ENTRYPOINT ["/usr/local/bin/superset-entrypoint.sh"]
-CMD ["/usr/bin/run-server.sh"]
-```
+- instala `openjdk-21-jre-headless` (Debian trixie, base de Airflow 3.4, ya no trae
+  Java 17; Spark 3.5.1+ soporta Java 21);
+- instala `apache-airflow-providers-apache-spark==5.3.2` y `pyspark==3.5.10`, mismos
+  números que el clúster, para que `spark-submit` y los DAGs hablen con Spark 3.5;
+- copia `airflow-entrypoint.sh`.
 
-Detalles no obvios:
+El entrypoint es necesario porque Airflow 3 usa **SimpleAuthManager**: el usuario se
+define con `simple_auth_manager_users` (nombre y rol), pero la contraseña se lee de un
+archivo JSON. El script escribe ese archivo desde `AIRFLOW_ADMIN_PASSWORD` del `.env` y
+después ejecuta `airflow standalone`. Así no hay passwords hardcodeadas ni passwords
+generadas al azar que haya que buscar en los logs.
 
-- Con solo `pyhive`, la conexión falla con `ModuleNotFoundError: No module named 'thrift_sasl'`.
-- Instalar `thrift-sasl` con dependencias normales jala `sasl`, que compila una extensión C++
-  y falla porque la imagen no trae `g++`. Se instala `pure-sasl` y luego `thrift-sasl`
-  con `--no-deps`: el backend puro Python es suficiente para `auth=NONE`.
-- `superset-entrypoint.sh` ejecuta `superset db upgrade`, crea el usuario admin con
-  `ADMIN_PASSWORD` (idempotente) y `superset init`, y después `exec "$@"` arranca gunicorn.
-  Sin ese script, Superset quedaría sin esquema ni usuario y no sería usable.
-- `SUPERSET_VERSION` se pasa como build arg desde `TAG_SUPERSET` del `.env`.
-
-Alternativa descartada: instalar los pip y ejecutar la inicialización desde `command:`
-en el compose. Evita el Dockerfile, pero reinstala en cada arranque, depende de red y
-hace el `command:` mucho más largo y frágil.
+Se usa `entrypoint:` en el compose (no `command:`) porque el entrypoint oficial siempre
+antepone `airflow` al comando, lo que impediría ejecutar un script propio. El contenedor
+corre como `root` porque el usuario por defecto de la imagen (`50000`) no puede crear
+directorios dentro del volumen compartido `olap_data`, donde el DAG escribe `curated/`.
 
 ---
 
@@ -188,23 +161,23 @@ hace el `command:` mucho más largo y frágil.
 No hay comandos nuevos:
 
 ```bash
-docker compose up -d --build
+docker compose up -d --build --remove-orphans
 ```
 
-En un clone nuevo, antes: `cp .env.example .env` (en esta máquina el `.env` ya está
-actualizado). `docker compose up -d --build --wait` espera a que los diez contenedores
-estén `healthy`. Superset tarda un par de minutos la primera vez y la API espera a él.
+`--remove-orphans` retira el contenedor viejo `analytics-postgres` que ya no está en el
+compose. En un clone nuevo, antes: `cp .env.example .env`.
 
 Verificación usada al implementar:
 
-- `docker compose ps`: los 10 servicios `healthy`.
-- `curl localhost:8080/health` → `{"status":"healthy"}`; `/ready` → `{"status":"ready"}`.
-- `curl localhost:8088/health` → HTTP 200.
-- Desde dentro de Superset, con PyHive contra `spark-thrift-server:10000`:
-  `SHOW DATABASES` devolvió `default`.
-- `CREATE DATABASE medicitas_check` creó `medicitas_check.db` dentro de
-  `analytics/warehouse/`, comprobando que el catálogo y el volumen son compartidos por
-  metastore, Spark y el Thrift Server. La base de prueba se eliminó después.
-
-> Nota: `docker compose down -v` borra `analytics_postgres_data` (catálogo Hive y
-> metadatos Superset). `analytics/warehouse/` es bind mount y no se borra con `-v`.
+- `docker compose ps`: todos los servicios `healthy`, sin `analytics-postgres`.
+- `curl localhost:8080/health` y `/ready` → `200`; `localhost:8088/health` → `200`.
+- `curl localhost:8085/api/v2/version` → `200` (Airflow).
+- `docker compose logs airflow`: `airflow standalone` levanta api-server, scheduler,
+  dag-processor y triggerer; el login es `AIRFLOW_ADMIN_USER` / `AIRFLOW_ADMIN_PASSWORD`.
+- `docker compose exec airflow airflow dags list` incluye `olap_raw_to_curated`
+  (despausado) y los dag runs terminan en `success`.
+- Prueba end-to-end: se creó un lote `raw/batch_test` con dos versiones de la misma cita,
+  se disparó el DAG y en `curated/citas/` quedó **una** fila con `version=2`. Los datos
+  de prueba se eliminaron después.
+- PyHive en Superset sigue conectando a `spark-thrift-server:10000` y `SHOW DATABASES`
+  devuelve `default`: el metastore Derby atiende el catálogo compartido con Spark.

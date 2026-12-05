@@ -66,7 +66,7 @@ docker compose up -d --build
 
 Este único comando:
 
-1. crea la red, los **volúmenes** de PostgreSQL (`postgres_data`, `analytics_postgres_data`) y los servicios (`bd`, `redis`, `auth`, `api` y el stack analítico);
+1. crea la red, los **volúmenes** (`postgres_data`, `olap_data`, `superset_home`, `airflow_home`) y los servicios (`bd`, `redis`, `auth`, `api`, Spark, Hive Metastore, Superset y Airflow);
 2. inicia **PostgreSQL** y **Redis** y espera a que estén sanos;
 3. inicializa la base `keycloakdb` (script `db/init`) e inicia **Keycloak**, que importa
    el realm versionado `keycloak/realm-export.json` (`--import-realm`);
@@ -244,14 +244,14 @@ Pendiente de documentar (implementación en curso).
 ├── .dockerignore              # excluye de la imagen lo que no corresponde
 ├── .gitignore                 # .env, bin/obj, etc. fuera del repositorio
 ├── db/init/01-keycloak-db.sql # base exclusiva de Keycloak (1er arranque del volumen)
-├── db/analytics-init/         # base de metadatos de Superset (1er arranque del volumen)
 ├── analytics/
-│   ├── hive/                  # imagen del metastore con driver JDBC de PostgreSQL
+│   ├── airflow/               # imagen con PySpark + DAGs de transformacion OLAP
+│   ├── metastore/             # catalogo Derby embebido del Hive Metastore
 │   ├── superset/              # imagen con PyHive + bootstrap de Superset
-│   └── warehouse/             # volumen compartido por metastore, Spark y Thrift Server
+│   └── warehouse/             # tablas gestionadas de Hive, compartidas con Spark
 ├── keycloak/realm-export.json # realm de Keycloak importado al arrancar
 ├── docs/
-│   ├── ANALITICA.md            # stack analítico: Spark, Hive Metastore y Superset
+│   ├── ANALITICA.md            # stack analítico: Spark, Hive, Superset y Airflow
 │   ├── COMANDOS.md             # arranque, verificación, pruebas, persistencia y apagado
 │   ├── CONFIGURACION_Y_DESISIONES.md  # entorno, autenticación y decisiones Docker/Compose
 │   ├── DISENO.md               # diseño del modelo, multi-tenancy, RLS, caché e índices

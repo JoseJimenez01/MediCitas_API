@@ -20,7 +20,7 @@ docker compose up -d --build
 
 Este único comando:
 
-1. crea la red, los **volúmenes** de PostgreSQL (`postgres_data`, `analytics_postgres_data`) y los servicios (`bd`, `redis`, `auth`, `api` y el stack analítico);
+1. crea la red, los **volúmenes** (`postgres_data`, `olap_data`, `superset_home`, `airflow_home`) y los servicios (`bd`, `redis`, `auth`, `api`, Spark, Hive Metastore, Superset y Airflow);
 2. inicia **PostgreSQL** y **Redis** y espera a que estén sanos;
 3. inicializa la base `keycloakdb` (script `db/init`) e inicia **Keycloak**, que importa
    el realm versionado `keycloak/realm-export.json` (`--import-realm`);

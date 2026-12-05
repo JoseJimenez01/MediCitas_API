@@ -20,11 +20,10 @@ La imagen y el código **no contienen secretos**. Todo se inyecta por entorno us
 | `KEYCLOAK_AUTHORITY` / `KEYCLOAK_VALID_ISSUER` | Emisor OIDC por nombre de servicio | `http://auth:8080/realms/medicitas` |
 | `MED_TEST_PASSWORD` | Contraseña de los usuarios de prueba en Keycloak | `MediCitas123!` |
 | `MED_ADMIN_CLIENT_SECRET` | Secret del cliente de aprovisionamiento en Keycloak | `medicitas-provisioning-local` |
-| `TAG_SPARK` / `TAG_HIVE` / `TAG_SUPERSET` | Versiones compatibles del stack analítico | `3.5.10` / `3.1.3` / `4.1.1` |
-| `ANALYTICS_PG_PORT` / `ANALYTICS_PG_USER` / `ANALYTICS_PG_PASSWORD` | Puerto y credenciales de PostgreSQL analítico (catálogo Hive y metadatos Superset) | `5433` / `analytics` / `analytics-local-pass` |
-| `HIVE_METASTORE_DB` / `SUPERSET_DB` / `SUPERSET_DB_USER` / `SUPERSET_DB_PASSWORD` | Bases y usuario de metadatos | `hive_metastore` / `superset` / `superset` / `superset-local-pass` |
+| `TAG_SPARK` / `TAG_HIVE` / `TAG_SUPERSET` / `TAG_AIRFLOW` | Versiones compatibles del stack analítico | `3.5.10` / `3.1.3` / `4.1.1` / `3.4.0` |
 | `SUPERSET_SECRET_KEY` / `SUPERSET_ADMIN_PASSWORD` / `SUPERSET_PORT` | Firma de sesiones, admin de Superset y puerto HTTP | — / `admin` / `8088` |
 | `SPARK_MASTER_UI_PORT` / `SPARK_THRIFT_PORT` | UI de Spark y puerto HiveServer2 del Thrift Server | `8082` / `10000` |
+| `AIRFLOW_PORT` / `AIRFLOW_ADMIN_USER` / `AIRFLOW_ADMIN_PASSWORD` | UI de Airflow y credenciales del admin (SimpleAuthManager) | `8085` / `admin` / `admin` |
 
 ---
 
@@ -68,20 +67,21 @@ Al arrancar, `scripts/api-entrypoint.sh` ejecuta `dotnet Project_MediCitas_API.d
 | `depends_on: condition: service_healthy` | La API espera a que PostgreSQL, Redis y Keycloak estén sanos antes de iniciar. |
 | `--import-realm` + `keycloak/realm-export.json` | El realm se importa solo al arrancar con cero pasos manuales en la consola de Keycloak. |
 
-### 5.1 Stack analítico (Spark 3.5.10 + Hive Metastore 3.1.3 + Superset 4.1.1)
+### 5.1 Stack analítico (Spark 3.5.10 + Hive Metastore 3.1.3 + Superset 4.1.1 + Airflow 3.4.0)
 
-`analytics-db` guarda el catálogo de Hive y los metadatos de Superset; **no es el warehouse**.
-Los datos del warehouse están en `analytics/warehouse/`, compartido por el metastore, el master,
-el worker y el Thrift Server. Superset solo consume Spark SQL a través del Thrift Server
-(protocolo HiveServer2); el motor de consulta es Spark, no Hive.
+El catálogo Hive usa Derby embebido en `analytics/metastore/`; Superset y Airflow guardan
+sus metadatos en SQLite dentro de volúmenes propios. **No hay contenedor PostgreSQL
+analítico**. Los datos crudos y las tablas Parquet viven en `olap_data`, montado en
+`/opt/medicitas/olap` y compartido por `olap-extractor`, Airflow, Spark y el metastore.
+Superset solo consume Spark SQL por el Thrift Server (HiveServer2); el motor es Spark.
 
 | Servicio | Uso |
 |---|---|
-| `analytics-postgres` | Metadatos (catálogo Hive + Superset), puerto host `ANALYTICS_PG_PORT` |
-| `hive-metastore` | Catálogo Hive sobre PostgreSQL, sin motor Hive propio |
+| `hive-metastore` | Catálogo Hive embebido (Derby), sin motor Hive propio |
 | `spark-master` / `spark-worker` | Clúster Spark standalone, UI en `SPARK_MASTER_UI_PORT` |
 | `spark-thrift-server` | Endpoint HiveServer2 en `SPARK_THRIFT_PORT`, mismo catálogo y volumen que los jobs |
 | `superset` | UI en `SUPERSET_PORT`; lleva el driver `pyhive` instalado en la imagen |
+| `airflow` | `airflow standalone` en `AIRFLOW_PORT`; DAGs con PySpark 3.5.10 sobre `olap_data` |
 
 En Superset, crear la conexión **Spark SQL** con:
 
