@@ -1,28 +1,33 @@
-"""Modulo de extraccion incremental por lotes y gestion de estado (E2-1, E2-2, E2-3)."""
+"""API pública de la fase EXTRACT (E2-1, E2-2, E2-3).
 
-from .extractor import ExtractionFaultError, ExtractionResult, run_extraction
-from .schemas import ENTITY_SCHEMAS, SCHEMA_VERSION
-from .state import (
-    DEFAULT_STATE_TEMPLATE,
-    BatchManifestError,
-    list_pending_warehouse_batches,
-    list_ready_batches,
-    load_state,
-    mark_batch_applied,
-    validate_batch_directory,
-)
+Los símbolos se importan de forma diferida: así `load.publish` puede usar
+`extract.state` desde una imagen Spark que no tiene `psycopg`/`pyarrow`.
+"""
 
-__all__ = [
-    "BatchManifestError",
-    "DEFAULT_STATE_TEMPLATE",
-    "ENTITY_SCHEMAS",
-    "ExtractionFaultError",
-    "ExtractionResult",
-    "SCHEMA_VERSION",
-    "list_pending_warehouse_batches",
-    "list_ready_batches",
-    "load_state",
-    "mark_batch_applied",
-    "run_extraction",
-    "validate_batch_directory",
-]
+from __future__ import annotations
+
+from importlib import import_module
+
+_MODULES = {
+    "ExtractionFaultError": "extractor",
+    "ExtractionResult": "extractor",
+    "run_extraction": "extractor",
+    "SCHEMA_VERSION": "schemas",
+    "ENTITY_SCHEMAS": "schemas",
+    "DEFAULT_STATE_TEMPLATE": "state",
+    "BatchManifestError": "state",
+    "list_pending_warehouse_batches": "state",
+    "list_ready_batches": "state",
+    "load_state": "state",
+    "mark_batch_applied": "state",
+    "validate_batch_directory": "state",
+}
+
+__all__ = sorted(_MODULES)
+
+
+def __getattr__(name: str):
+    module_name = _MODULES.get(name)
+    if module_name is None:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    return getattr(import_module(f".{module_name}", __name__), name)

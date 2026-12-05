@@ -15,9 +15,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-import pyarrow.parquet as pq
-
-from .schemas import ENTITY_SCHEMAS, SCHEMA_VERSION
+from config import SCHEMA_VERSION
 
 MANIFEST_FILENAME = "_MANIFEST.json"
 WATERMARK_FILENAME = "watermarks.json"
@@ -36,8 +34,10 @@ DEFAULT_STATE_TEMPLATE: dict[str, Any] = {
     "warehouse": {
         "last_applied_batch_id": None,
         "last_applied_cambio_seq": 0,
+        "last_applied_cutoff_ts_utc": None,
         "applied_batches": [],
         "pending_batches": [],
+        "manifest_sha256_by_batch": {},
         "updated_at_utc": None,
     },
 }
@@ -110,6 +110,12 @@ def validate_batch_directory(batch_dir: Path) -> dict[str, Any]:
     Una carpeta temporal (.tmp_*) o un lote sin _MANIFEST.json en estado COMPLETE
     o con conteo/hash inconsistente se rechaza y nunca se considera listo (E2-3, CA4).
     """
+    # Importación diferida: el publicador Spark no necesita pyarrow para leer el
+    # manifiesto, solo la validación de lotes crudos lo requiere.
+    import pyarrow.parquet as pq
+
+    from .schemas import ENTITY_SCHEMAS
+
     if not batch_dir.is_dir():
         raise BatchManifestError(f"Ruta de lote inexistente: {batch_dir}")
     if batch_dir.name.startswith("."):
@@ -186,26 +192,58 @@ def list_pending_warehouse_batches(base_dir: Path) -> list[dict[str, Any]]:
     return [b for b in list_ready_batches(base_dir) if b["batch_id"] not in applied]
 
 
-def mark_batch_applied(base_dir: Path, batch_id: str) -> dict[str, Any]:
-    """Registra un lote crudo validado como aplicado al warehouse sin alterar el corte de extraccion."""
-    batch_path = raw_dir(base_dir) / batch_id
-    manifest = validate_batch_directory(batch_path)
-    state = load_state(base_dir)
+def mark_batch_applied(
+    base_dir: Path,
+    batch_id: str,
+    *,
+    sha256: str | None = None,
+    cutoff: int | None = None,
+    cutoff_time: str | None = None,
+    obsolete: bool = False,
+    validate: bool = True,
+) -> dict[str, Any]:
+    """Único escritor del estado `warehouse` de un lote aplicado.
 
-    applied: list[str] = state["warehouse"]["applied_batches"]
+    No altera el corte de extracción. Los parámetros opcionales permiten al
+    publicador registrar exactamente el manifiesto que aplicó; si se omiten,
+    se derivan del propio lote crudo. El publicador Spark pasa
+    ``validate=False`` porque ya validó el lote con Spark y no tiene pyarrow.
+    """
+    batch_path = raw_dir(base_dir) / batch_id
+    manifest = validate_batch_directory(batch_path) if validate else None
+    state = load_state(base_dir)
+    warehouse = state["warehouse"]
+
+    digest = sha256 or sha256_file(batch_path / MANIFEST_FILENAME)
+    manifests: dict[str, str] = warehouse.setdefault("manifest_sha256_by_batch", {})
+    previous = manifests.get(batch_id)
+    if previous is not None and previous != digest:
+        raise BatchManifestError(
+            f"El lote {batch_id} ya fue aplicado con otro manifiesto"
+        )
+    manifests[batch_id] = digest
+
+    applied: list[str] = warehouse["applied_batches"]
     if batch_id not in applied:
         applied.append(batch_id)
 
-    pending: list[str] = state["warehouse"]["pending_batches"]
+    pending: list[str] = warehouse["pending_batches"]
     if batch_id in pending:
         pending.remove(batch_id)
 
-    to_seq = int(manifest["window"]["to_cambio_seq"])
-    state["warehouse"]["last_applied_batch_id"] = batch_id
-    state["warehouse"]["last_applied_cambio_seq"] = max(
-        int(state["warehouse"].get("last_applied_cambio_seq", 0)),
-        to_seq,
-    )
-    state["warehouse"]["updated_at_utc"] = utc_now_iso()
+    # Un corte obsoleto se documenta para no reintentarlo, pero no rebota el
+    # último corte aplicado ni cambia la marca de actualización.
+    if not obsolete:
+        window = (manifest or read_json(batch_path / MANIFEST_FILENAME))["window"]
+        applied_seq = (
+            int(cutoff) if cutoff is not None else int(window["to_cambio_seq"])
+        )
+        warehouse["last_applied_batch_id"] = batch_id
+        warehouse["last_applied_cambio_seq"] = applied_seq
+        warehouse["last_applied_cutoff_ts_utc"] = (
+            cutoff_time or window["cutoff_ts_utc"]
+        )
+        warehouse["updated_at_utc"] = utc_now_iso()
+
     save_state(base_dir, state)
     return state

@@ -20,6 +20,7 @@ from pyspark.sql import DataFrame, SparkSession
 from pyspark.sql import functions as F
 
 from config import DB, SQL_DIR, require
+from extract.state import mark_batch_applied
 from transform.model import KEY, check_rows, create_model, retain_dimension
 
 from .publication import lock, read_json, sync_dir, write_json
@@ -285,29 +286,16 @@ def stage_incremental(
 
 
 def document_batch(state_path: Path, info: dict[str, Any]) -> None:
-    state = read_json(state_path)
-    warehouse = state["warehouse"]
-    batch = info["batch_id"]
-    manifests = warehouse.setdefault("manifest_sha256_by_batch", {})
-    previous = manifests.get(batch)
-    require(
-        previous is None or previous == info["sha256"],
-        "El ID ya fue aplicado con otro manifiesto",
+    """Compatibilidad: delega en el escritor único de `extract.state`."""
+    mark_batch_applied(
+        state_path.parent.parent,
+        info["batch_id"],
+        sha256=info["sha256"],
+        cutoff=info["cutoff"],
+        cutoff_time=info["cutoff_time"],
+        obsolete=bool(info.get("obsolete")),
+        validate=False,
     )
-    manifests[batch] = info["sha256"]
-    if batch not in warehouse["applied_batches"]:
-        warehouse["applied_batches"].append(batch)
-    warehouse["pending_batches"] = [
-        item for item in warehouse["pending_batches"] if item != batch
-    ]
-    if not info.get("obsolete"):
-        warehouse.update(
-            last_applied_batch_id=batch,
-            last_applied_cambio_seq=info["cutoff"],
-            last_applied_cutoff_ts_utc=info["cutoff_time"],
-            updated_at_utc=datetime.now(timezone.utc).isoformat(),
-        )
-    write_json(state_path, state)
 
 
 def finish(

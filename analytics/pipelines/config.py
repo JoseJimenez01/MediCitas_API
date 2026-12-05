@@ -19,7 +19,10 @@ OLAP_DATA_DIR = Path(os.environ.get("OLAP_DATA_DIR", "/opt/medicitas/olap"))
 OLAP_RAW_DIR = OLAP_DATA_DIR / "raw"
 WAREHOUSE_DIR = Path(os.environ.get("MEDICITAS_WAREHOUSE_DIR", "/opt/warehouse"))
 CONTROL_DIR = Path(os.environ.get("MEDICITAS_CONTROL", "/opt/medicitas/control"))
+METRICS_DIR = Path(os.environ.get("MEDICITAS_METRICS_DIR", ANALYTICS_DIR / "metrics"))
+METRICS_FILE = METRICS_DIR / "dag_runs.jsonl"
 
+SCHEMA_VERSION = "1.0.0"
 DB = "medicitas_olap"
 
 

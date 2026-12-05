@@ -252,11 +252,14 @@ services:
       AIRFLOW_ADMIN_USER: ${AIRFLOW_ADMIN_USER:?}
       AIRFLOW_ADMIN_PASSWORD: ${AIRFLOW_ADMIN_PASSWORD:?}
       MEDICITAS_CONTROL: /opt/medicitas/control
+      MEDICITAS_METRICS_DIR: /opt/medicitas/metrics
       PYTHONPATH: /opt/medicitas/pipelines
     volumes:
     - airflow_home:/opt/airflow
     - ./analytics/dags:/opt/airflow/dags
     - ./analytics/pipelines:/opt/medicitas/pipelines:ro
+    - ./analytics/metrics:/opt/medicitas/metrics
+    - ./analytics/sql:/opt/medicitas/sql:ro
     - olap_data:/opt/medicitas/olap
     - olap_publication:/opt/medicitas/control
     depends_on:

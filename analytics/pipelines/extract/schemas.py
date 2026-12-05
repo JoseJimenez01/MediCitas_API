@@ -11,7 +11,7 @@ from typing import Any
 
 import pyarrow as pa
 
-SCHEMA_VERSION = "1.0.0"
+from config import SCHEMA_VERSION
 
 FORBIDDEN_PII_COLUMNS: frozenset[str] = frozenset(
     {
