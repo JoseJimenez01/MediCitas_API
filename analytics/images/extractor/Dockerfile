@@ -12,6 +12,7 @@ RUN pip install --no-cache-dir \
 # Fases del pipeline: la imagen trae extracción, carga (para el wrapper con lock)
 # y la configuración compartida. El CLI se invoca con `python -m extract`.
 COPY analytics/pipelines/config.py /app/config.py
+COPY analytics/pipelines/observability.py /app/observability.py
 COPY analytics/pipelines/extract/ /app/extract/
 COPY analytics/pipelines/validate/ /app/validate/
 COPY analytics/pipelines/load/ /app/load/
