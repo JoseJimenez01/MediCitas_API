@@ -25,9 +25,9 @@ import pyarrow.parquet as pq
 import pytest
 import requests
 
-from olap.extract.extractor import ExtractionFaultError, run_extraction
-from olap.extract.schemas import ENTITY_SCHEMAS, FORBIDDEN_PII_COLUMNS
-from olap.extract.state import (
+from extract.extractor import ExtractionFaultError, run_extraction
+from extract.schemas import ENTITY_SCHEMAS, FORBIDDEN_PII_COLUMNS
+from extract.state import (
     MANIFEST_FILENAME,
     BatchManifestError,
     list_pending_warehouse_batches,

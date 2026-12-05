@@ -359,7 +359,8 @@ services:
     - olap
     entrypoint:
     - python
-    - /opt/medicitas/pipelines/extractor_con_bloqueo.py
+    - -m
+    - extract.cli
     environment:
       POSTGRES_HOST: bd
       POSTGRES_PORT: '5432'
@@ -368,6 +369,7 @@ services:
       OLAP_DB_PASSWORD: ${OLAP_DB_PASSWORD:?}
       OLAP_DATA_DIR: /opt/medicitas/olap
       MEDICITAS_CONTROL: /opt/medicitas/control
+      PYTHONPATH: /opt/medicitas/pipelines:/app
       TEST_API_BASE_URL: http://api:8080
       TEST_KEYCLOAK_TOKEN_URL: http://auth:8080/realms/medicitas/protocol/openid-connect/token
       TEST_CLIENT_ID: medicitas-api
@@ -403,7 +405,7 @@ services:
     - spark.sql.shuffle.partitions=8
     - --conf
     - spark.hadoop.hive.metastore.uris=thrift://hive-metastore:9083
-    - /opt/medicitas/pipelines/warehouse.py
+    - /opt/medicitas/pipelines/cli/warehouse.py
     command:
     - --help
     environment:

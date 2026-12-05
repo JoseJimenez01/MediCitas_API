@@ -1,6 +1,11 @@
+"""Fase LOAD: validación del lote, generaciones Parquet y publicación atómica.
+
+Funciones trasladadas desde el antiguo ``warehouse.py`` sin cambios de lógica.
+El modelo que se publica se construye en ``transform.model``.
+"""
+
 from __future__ import annotations
 
-import argparse
 import hashlib
 import json
 import os
@@ -11,17 +16,16 @@ from tempfile import TemporaryDirectory
 from typing import Any
 from uuid import uuid4
 
-from pyspark.sql import DataFrame, SparkSession, Window
+from pyspark.sql import DataFrame, SparkSession
 from pyspark.sql import functions as F
 
-from publication import initialize_locks, lock, read_json, sync_dir, write_json
+from config import DB, SQL_DIR, require
+from transform.model import KEY, check_rows, create_model, retain_dimension
 
+from .publication import lock, read_json, sync_dir, write_json
 
-DB = "medicitas_olap"
-STATES = ("reservada", "atendida", "ausente", "cancelada", "reprogramada")
 BATCH_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,95}")
 FILES = ("citas", "clinicas", "profesionales", "servicios")
-KEY = ["id_clinica", "id_cita"]
 MONTH = re.compile(r"[0-9]{4}-(0[1-9]|1[0-2])")
 MANIFEST = "_MANIFEST.json"
 SNAPSHOT_MARKER = "_SNAPSHOT.json"
@@ -35,9 +39,12 @@ TABLES = (
 )
 
 
-def require(condition: object, message: str) -> None:
-    if not condition:
-        raise ValueError(message)
+def sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
 
 
 def load_manifest(raw: Path, batch_id: str) -> tuple[Path, dict[str, Any], str]:
@@ -70,14 +77,6 @@ def load_manifest(raw: Path, batch_id: str) -> tuple[Path, dict[str, Any], str]:
     return directory, manifest, sha256(path)
 
 
-def sha256(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as stream:
-        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
-
-
 def read_batch(
     spark: SparkSession, directory: Path, manifest: dict[str, Any]
 ) -> tuple[dict[str, DataFrame], int]:
@@ -108,210 +107,6 @@ def read_batch(
         "La carga inicial no concilia con el total de citas en el corte",
     )
     return frames, count
-
-
-def check_rows(
-    frame: DataFrame, key: list[str], mandatory: list[str], name: str
-) -> None:
-    null = F.lit(False)
-    for column in mandatory:
-        null = null | F.col(column).isNull()
-    require(not frame.where(null).take(1), f"{name}: campos obligatorios nulos")
-    duplicates = frame.groupBy(*key).count().where("count > 1")
-    require(not duplicates.take(1), f"{name}: claves duplicadas ({', '.join(key)})")
-
-
-def foreign_key(
-    child: DataFrame, parent: DataFrame, key: list[str], description: str
-) -> None:
-    require(
-        not child.join(parent.select(*key), key, "left_anti").take(1),
-        f"Referencia ausente: {description}",
-    )
-
-
-def create_model(
-    frames: dict[str, DataFrame],
-    window: dict[str, Any],
-    spark: SparkSession,
-    previous: DataFrame | None = None,
-) -> dict[str, DataFrame]:
-    clinic = (
-        frames["clinicas"]
-        .select(
-            "id_clinica",
-            F.col("nombre").alias("clinica"),
-            "identificador",
-            "zona_horaria",
-        )
-        .withColumn("clinica_sk", F.concat_ws(":", F.lit("C"), "id_clinica"))
-    )
-    professional = (
-        frames["profesionales"]
-        .select(
-            "id_clinica",
-            "id_profesional",
-            F.col("nombre_profesional").alias("profesional"),
-            "id_especialidad",
-            "especialidad",
-            "activo",
-            F.col("actualizado_en_utc").alias("actualizado_utc"),
-        )
-        .withColumn(
-            "profesional_sk",
-            F.concat_ws(":", F.lit("P"), "id_clinica", "id_profesional"),
-        )
-    )
-    service = (
-        frames["servicios"]
-        .select(
-            "id_clinica",
-            "id_servicio",
-            F.col("nombre").alias("servicio"),
-            "id_especialidad",
-            "especialidad",
-            "duracion_min",
-        )
-        .withColumn(
-            "servicio_sk", F.concat_ws(":", F.lit("S"), "id_clinica", "id_servicio")
-        )
-    )
-    dims = {
-        "dim_clinica": (clinic, ["id_clinica"]),
-        "dim_profesional": (professional, ["id_clinica", "id_profesional"]),
-        "dim_servicio": (service, ["id_clinica", "id_servicio"]),
-    }
-    zones = list(spark._jvm.java.time.ZoneId.getAvailableZoneIds())
-    require(
-        not clinic.where(~F.col("zona_horaria").isin(zones)).take(1),
-        "La dimensión clínica contiene una zona horaria no reconocida por Spark",
-    )
-    for name, (frame, key) in dims.items():
-        check_rows(frame, key, frame.columns, name)
-    foreign_key(professional, clinic, ["id_clinica"], "profesional → clínica")
-    foreign_key(service, clinic, ["id_clinica"], "servicio → clínica")
-
-    cita = frames["citas"].select(
-        "id_clinica",
-        "id_cita",
-        "id_cita_origen",
-        "id_profesional",
-        "id_servicio",
-        "version",
-        "cambio_seq",
-        "creada_utc",
-        F.col("hora_inicio_utc").alias("programada_utc"),
-        F.col("hora_fin_utc").alias("fin_programado_utc"),
-        F.col("actualizada_en_utc").alias("actualizada_utc"),
-        "estado",
-    )
-    cita = cita.dropDuplicates() if previous is not None else cita
-    grain = KEY + ["version"] if previous is not None else KEY
-    check_rows(
-        cita,
-        grain,
-        [name for name in cita.columns if name != "id_cita_origen"],
-        "citas",
-    )
-    check_rows(cita, ["cambio_seq"], [], "secuencia de citas")
-    require(
-        not cita.where(
-            (~F.col("estado").isin(*STATES))
-            | (F.col("version") < 1)
-            | (F.col("cambio_seq") <= window["from_cambio_seq"])
-            | (F.col("cambio_seq") > window["to_cambio_seq"])
-            | (F.col("fin_programado_utc") <= F.col("programada_utc"))
-            | (F.col("id_cita_origen") == F.col("id_cita"))
-        ).take(1),
-        "Citas con estado, versión, corte, duración o vínculo de origen inválido",
-    )
-    foreign_key(cita, clinic, ["id_clinica"], "cita → clínica")
-    foreign_key(
-        cita, professional, ["id_clinica", "id_profesional"], "cita → profesional"
-    )
-    foreign_key(cita, service, ["id_clinica", "id_servicio"], "cita → servicio")
-    if previous is not None:
-        newest = Window.partitionBy(*KEY).orderBy(F.desc("version"))
-        cita = (
-            cita.withColumn("_orden", F.row_number().over(newest))
-            .where("_orden = 1")
-            .drop("_orden")
-        )
-    origins = cita.select("id_clinica", "id_cita_origen").where(
-        "id_cita_origen IS NOT NULL"
-    )
-    identities = cita.select(*KEY)
-    if previous is not None:
-        identities = identities.unionByName(previous.select(*KEY))
-    foreign_key(
-        origins,
-        identities.withColumnRenamed("id_cita", "id_cita_origen"),
-        ["id_clinica", "id_cita_origen"],
-        "reprogramación → cita original",
-    )
-
-    fact = (
-        cita.join(
-            clinic.select("id_clinica", "clinica_sk", "zona_horaria"), "id_clinica"
-        )
-        .join(
-            professional.select("id_clinica", "id_profesional", "profesional_sk"),
-            ["id_clinica", "id_profesional"],
-        )
-        .join(
-            service.select("id_clinica", "id_servicio", "servicio_sk"),
-            ["id_clinica", "id_servicio"],
-        )
-        .withColumns(
-            {
-                "creada_local": F.to_date(
-                    F.from_utc_timestamp("creada_utc", F.col("zona_horaria"))
-                ),
-                "programada_local": F.to_date(
-                    F.from_utc_timestamp("programada_utc", F.col("zona_horaria"))
-                ),
-                "anticipacion_horas": (
-                    F.unix_micros("programada_utc") - F.unix_micros("creada_utc")
-                )
-                / F.lit(3_600_000_000),
-            }
-        )
-        .withColumns(
-            {
-                "fecha_creacion_sk": F.date_format("creada_local", "yyyyMMdd").cast(
-                    "int"
-                ),
-                "fecha_atencion_sk": F.date_format("programada_local", "yyyyMMdd").cast(
-                    "int"
-                ),
-                "mes_atencion": F.date_format("programada_local", "yyyy-MM"),
-            }
-        )
-    )
-    dates = (
-        fact.select(F.col("programada_local").alias("fecha"))
-        .union(fact.select("creada_local"))
-        .distinct()
-        .withColumns(
-            {
-                "fecha_sk": F.date_format("fecha", "yyyyMMdd").cast("int"),
-                "anio": F.year("fecha"),
-                "mes": F.month("fecha"),
-                "dia": F.dayofmonth("fecha"),
-            }
-        )
-    )
-    fact = fact.drop(
-        "creada_local",
-        "programada_local",
-        "zona_horaria",
-        "id_profesional",
-        "id_servicio",
-    )
-    return {name: frame for name, (frame, _) in dims.items()} | {
-        "dim_fecha": dates,
-        "fact_cita": fact,
-    }
 
 
 def prepare(
@@ -386,10 +181,7 @@ def register(spark: SparkSession, root: Path, snapshot: Path, expected: int) -> 
                 == path,
                 f"{name} ya apunta a otro warehouse. Usa el catálogo correspondiente a esta entrega.",
             )
-    sql = (
-        (Path(__file__).resolve().parent.parent / "sql" / "catalogo.sql")
-        .read_text(encoding="utf-8")
-    )
+    sql = (SQL_DIR / "catalogo.sql").read_text(encoding="utf-8")
     sql = sql.replace("__CATALOG_ROOT__", (root / "medicitas_olap.db").as_uri())
     sql = sql.replace("__SNAPSHOT_ROOT__", snapshot.as_uri())
     for statement in sql.split(";"):
@@ -408,15 +200,6 @@ def sync_snapshot(root: Path) -> None:
             with (directory / name).open("rb") as stream:
                 os.fsync(stream.fileno())
         sync_dir(directory)
-
-
-def retain_dimension(
-    previous: DataFrame, next_rows: DataFrame, technical_key: str
-) -> DataFrame:
-    unchanged = previous.join(
-        next_rows.select(technical_key), technical_key, "left_anti"
-    )
-    return unchanged.unionByName(next_rows)
 
 
 def stage_incremental(
@@ -679,53 +462,3 @@ def publish(
         info.update(stage_incremental(spark, root, directory, manifest))
     write_json(marker, info)
     finish(spark, root, control, state_path, info, fail_after)
-
-
-def main() -> None:
-    parser = argparse.ArgumentParser(
-        description="Publica o recupera lotes del warehouse."
-    )
-    selection = parser.add_mutually_exclusive_group(required=True)
-    selection.add_argument("--batch", help="ID de lote confirmado del extractor")
-    selection.add_argument(
-        "--recover", action="store_true", help="Completa una publicación interrumpida"
-    )
-    parser.add_argument("--raw", type=Path, default=Path("/opt/medicitas/olap/raw"))
-    parser.add_argument("--warehouse", type=Path, default=Path("/opt/warehouse"))
-    parser.add_argument("--control", type=Path, default=Path("/opt/medicitas/control"))
-    parser.add_argument(
-        "--fail-after-partitions",
-        type=int,
-        default=0,
-        help="Falla de prueba tras N particiones",
-    )
-    args = parser.parse_args()
-    require(
-        args.fail_after_partitions >= 0, "El número de particiones debe ser no negativo"
-    )
-    root = args.warehouse.resolve()
-    control = args.control.resolve()
-    initialize_locks(control)
-    with lock(control / "pipeline.lock"):
-        spark = (
-            SparkSession.builder.appName("MediCitas Warehouse")
-            .config("spark.sql.session.timeZone", "UTC")
-            .config("spark.sql.warehouse.dir", root.as_uri())
-            .enableHiveSupport()
-            .getOrCreate()
-        )
-        try:
-            publish(
-                spark,
-                root,
-                args.raw.resolve(),
-                control,
-                args.batch,
-                args.fail_after_partitions,
-            )
-        finally:
-            spark.stop()
-
-
-if __name__ == "__main__":
-    main()

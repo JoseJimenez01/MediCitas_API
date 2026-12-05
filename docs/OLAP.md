@@ -9,12 +9,11 @@ en un único `docker-compose.yml`.
 ```text
 analytics/
 ├── dags/                  # DAGs de Airflow (olap_raw_to_curated.py, heredado)
-├── pipelines/             # código compartido por CLI y DAG
-│   ├── extractor_con_bloqueo.py   # envoltorio con pipeline.lock
-│   ├── publication.py             # flock + escritura atómica de JSON
-│   ├── warehouse.py               # modelo dimensional y publicación
-│   ├── olap/extract/              # extractor, esquemas y watermarks
-│   └── olap/tests/ → ../tests/    # suite E2-1..E2-3
+├── pipelines/             # fases del pipeline (config.py y require compartidos)
+│   ├── extract/           # extractor, esquemas, estado y CLI con pipeline.lock
+│   ├── transform/         # modelo dimensional y reglas de negocio
+│   ├── load/              # publicación, journal, bloqueos
+│   └── cli/               # entrypoint de publicación
 ├── sql/                   # catalogo.sql e indicadores.sql
 ├── images/                # Dockerfiles de Airflow, Superset y extractor
 ├── superset/              # superset_config.py y dashboards/
@@ -62,10 +61,10 @@ implemente el DAG unificado.
 
 | Etapa | Estado | Código |
 |---|---|---|
-| Extracción incremental y corte consistente | Implementada | `analytics/pipelines/olap/extract/extractor.py` |
-| Validación de integridad del lote (SHA-256, esquema, conteos) | Implementada | `analytics/pipelines/olap/extract/state.py` |
-| Transformación dimensional y reglas de negocio | Implementada como funciones | `analytics/pipelines/warehouse.py` |
-| Publicación atómica y recuperación | Implementada | `analytics/pipelines/warehouse.py`, `publication.py` |
+| Extracción incremental y corte consistente | Implementada | `analytics/pipelines/extract/extractor.py` |
+| Validación de integridad del lote (SHA-256, esquema, conteos) | Implementada | `analytics/pipelines/extract/state.py` |
+| Transformación dimensional y reglas de negocio | Implementada como funciones | `analytics/pipelines/transform/model.py` |
+| Publicación atómica y recuperación | Implementada | `analytics/pipelines/load/publish.py`, `load/publication.py` |
 | Orquestación extract → validate → transform → publish → verify | **Pendiente** | `analytics/dags/` |
 | Dashboard y fórmulas | Implementados | `analytics/superset/dashboards/`, `analytics/sql/indicadores.sql` |
 

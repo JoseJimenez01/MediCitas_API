@@ -216,7 +216,7 @@ siguiente iteración.
 
 Cuatro Parquet (`citas`, `clinicas`, `servicios`, `profesionales`) con esquema Arrow
 explícito `1.0.0`, `_MANIFEST.json` con SHA-256 y conteos, y cero columnas PII.
-Definidos en `analytics/pipelines/olap/extract/schemas.py`.
+Definidos en `analytics/pipelines/extract/schemas.py`.
 
 ### 3.3. Modelo dimensional y su diccionario
 
@@ -291,8 +291,11 @@ de rendimiento en este entorno tras la reorganización.
 ├── analytics/                 # único lugar del stack analítico (antes olap/ + e2-07-09/)
 │   ├── README.md              # arquitectura, comandos y estado del pipeline
 │   ├── dags/                  # DAGs de Airflow (montado en /opt/airflow/dags)
-│   ├── pipelines/             # paquete compartido: extractor, estado, validación, carga
-│   │   └── olap/extract/      # extracción incremental (antes olap/extract/)
+│   ├── pipelines/             # fases del pipeline OLAP
+│   │   ├── extract/           # extracción incremental (E2-1 a E2-3)
+│   │   ├── transform/         # modelo dimensional
+│   │   ├── load/              # publicación y bloqueos
+│   │   └── cli/               # puntos de entrada
 │   ├── images/                # Dockerfiles de Airflow, Superset y extractor
 │   ├── sql/                   # catálogo Hive e indicadores
 │   ├── superset/              # configuración y dashboard importable

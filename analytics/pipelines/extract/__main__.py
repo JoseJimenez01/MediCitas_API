@@ -1,4 +1,4 @@
-"""Punto de entrada CLI para `python -m olap.extract`."""
+"""Punto de entrada CLI para `python -m extract`."""
 
 import sys
 

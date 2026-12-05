@@ -7,7 +7,7 @@ import socket
 import sys
 from pathlib import Path
 
-from publication import lock
+from load.publication import lock
 
 CONTROL = Path(os.environ.get("MEDICITAS_CONTROL", "/opt/medicitas/control"))
 BIND = ("0.0.0.0", 10000)

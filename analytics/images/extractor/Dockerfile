@@ -5,12 +5,14 @@ WORKDIR /app
 COPY analytics/images/extractor/requirements.txt /tmp/requirements.txt
 RUN pip install --no-cache-dir -r /tmp/requirements.txt && rm -f /tmp/requirements.txt
 
-# Se conserva el paquete `olap.extract` (PYTHONPATH=/app) para no cambiar el
-# contrato de ejecución: `python -m olap.extract`.
-COPY analytics/pipelines/olap/ /app/olap/
+# Fases del pipeline: la imagen trae extracción, carga (para el wrapper con lock)
+# y la configuración compartida. El CLI se invoca con `python -m extract`.
+COPY analytics/pipelines/config.py /app/config.py
+COPY analytics/pipelines/extract/ /app/extract/
+COPY analytics/pipelines/load/ /app/load/
 COPY analytics/tests/ /app/tests/
 
 ENV PYTHONPATH=/app
 ENV OLAP_DATA_DIR=/opt/medicitas/olap
 
-ENTRYPOINT ["python", "-m", "olap.extract"]
+ENTRYPOINT ["python", "-m", "extract"]

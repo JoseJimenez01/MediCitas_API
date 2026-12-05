@@ -6,7 +6,7 @@ datawarehouse y visualización. La guía completa está en [`docs/OLAP.md`](../d
 | Directorio | Contenido |
 |---|---|
 | `dags/` | DAGs montados en `/opt/airflow/dags` |
-| `pipelines/` | Extractor, estado, validación, modelo dimensional y publicación |
+| `pipelines/` | Fases `extract/`, `transform/`, `load/` y `cli/`, con `config.py` compartido |
 | `images/` | Dockerfiles de Airflow, Superset y extractor |
 | `sql/` | Catálogo Hive y consultas de indicadores |
 | `superset/` | Configuración de Superset y dashboard importable |

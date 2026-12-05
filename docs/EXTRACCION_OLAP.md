@@ -26,7 +26,7 @@ Definidos de forma idempotente en [`Project_MediCitas_API/MediCitas/Sql/003-olap
 
 ### 1.2 Esquemas explícitos de extracción (`SCHEMA_VERSION = 1.0.0`)
 
-Definidos en [`analytics/pipelines/olap/extract/schemas.py`](../analytics/pipelines/olap/extract/schemas.py) con `pyarrow.Schema` estricto (sin inferencia dinámica):
+Definidos en [`analytics/pipelines/extract/schemas.py`](../analytics/pipelines/extract/schemas.py) con `pyarrow.Schema` estricto (sin inferencia dinámica):
 
 #### `citas.parquet` (vista `v_olap_citas` — extracción incremental)
 | Columna | Tipo Parquet / Arrow | Nulable | Descripción |
@@ -83,7 +83,7 @@ Definidos en [`analytics/pipelines/olap/extract/schemas.py`](../analytics/pipeli
 - **Solo `actualizada_en`:** varias filas modificadas en la misma transacción reciben idéntico `now()` en PostgreSQL (empate de timestamp), y una transacción abierta con `now()` anterior puede confirmar después de la lectura del lote (commit tardío), creando huecos silenciosos.
 
 ### 2.2 Estrategia implementada: ventana `(from_cambio_seq, cutoff_seq]` + corte `SHARE`
-1. En cada extracción ([`analytics/pipelines/olap/extract/extractor.py`](../analytics/pipelines/olap/extract/extractor.py)), el extractor abre una transacción PostgreSQL e invoca `SELECT cutoff_seq, cutoff_ts, total_citas FROM fn_olap_corte_citas()`.
+1. En cada extracción ([`analytics/pipelines/extract/extractor.py`](../analytics/pipelines/extract/extractor.py)), el extractor abre una transacción PostgreSQL e invoca `SELECT cutoff_seq, cutoff_ts, total_citas FROM fn_olap_corte_citas()`.
 2. `fn_olap_corte_citas()` (`SECURITY DEFINER`) ejecuta `LOCK TABLE cita IN SHARE MODE`:
    - Espera a que terminen (`COMMIT` o `ROLLBACK`) todas las transacciones de escritura en vuelo sobre `cita`.
    - Pausa brevemente nuevas escrituras durante la lectura del delta (permitiendo lecturas simultáneas del OLTP), fijando `cutoff_seq = COALESCE(MAX(cambio_seq), 0)`.
@@ -137,7 +137,7 @@ Con la pila OLTP arriba (`docker compose up -d --build`):
 
 ```bash
 # El servicio olap-extractor está tras el perfil `olap` y entra por
-# analytics/pipelines/extractor_con_bloqueo.py, que mantiene `pipeline.lock`
+# analytics/pipelines/extract/cli.py, que mantiene `pipeline.lock`
 # durante toda la extracción para no competir con la publicación.
 
 # 1. Ejecutar extraccion historica inicial (corte desde cambio_seq = 0)
