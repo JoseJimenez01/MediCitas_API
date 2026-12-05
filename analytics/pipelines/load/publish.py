@@ -6,7 +6,6 @@ El modelo que se publica se construye en ``transform.model``.
 
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import re
@@ -22,13 +21,12 @@ from pyspark.sql import functions as F
 from config import DB, SQL_DIR, require
 from extract.state import mark_batch_applied
 from transform.model import KEY, check_rows, create_model, retain_dimension
+from validate.batch import FILES, load_manifest, sha256
+from validate.window import classify_batch, journal_info
 
 from .publication import lock, read_json, sync_dir, write_json
 
-BATCH_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,95}")
-FILES = ("citas", "clinicas", "profesionales", "servicios")
 MONTH = re.compile(r"[0-9]{4}-(0[1-9]|1[0-2])")
-MANIFEST = "_MANIFEST.json"
 SNAPSHOT_MARKER = "_SNAPSHOT.json"
 TABLES = (
     "dim_clinica",
@@ -38,44 +36,6 @@ TABLES = (
     "fact_cita",
     "ultima_carga",
 )
-
-
-def sha256(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as stream:
-        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
-
-
-def load_manifest(raw: Path, batch_id: str) -> tuple[Path, dict[str, Any], str]:
-    directory = raw / batch_id
-    path = directory / MANIFEST
-    require(
-        BATCH_ID.fullmatch(batch_id) and path.is_file(),
-        f"No hay manifiesto para {batch_id}",
-    )
-    manifest = read_json(path)
-    require(
-        manifest.get("status") == "COMPLETE" and manifest.get("batch_id") == batch_id,
-        f"El lote {batch_id} no está completo o su identidad es inconsistente",
-    )
-    require(
-        manifest.get("schema_version") == "1.0.0",
-        f"Versión de lote no admitida en {batch_id}",
-    )
-    mode = manifest.get("mode")
-    window = manifest["window"]
-    lower, upper = window["from_cambio_seq"], window["to_cambio_seq"]
-    require(
-        mode in ("initial", "incremental") and 0 <= lower <= upper,
-        f"Modo o ventana inválidos para {batch_id}",
-    )
-    require(
-        mode != "initial" or lower == 0,
-        "El histórico requiere un límite inferior igual a cero",
-    )
-    return directory, manifest, sha256(path)
 
 
 def read_batch(
@@ -385,20 +345,9 @@ def publish(
         state_path.is_file(), "Genera primero el lote con el extractor del proyecto"
     )
     state = read_json(state_path)
-    saved = state["warehouse"]
-    extraction = state["extraction"]
-    window = manifest["window"]
-    upper = window["to_cambio_seq"]
-    require(
-        upper <= extraction["last_cambio_seq"],
-        "El extractor todavía no ha confirmado este corte",
-    )
-    if batch in saved["applied_batches"]:
-        digest = saved.get("manifest_sha256_by_batch", {}).get(batch)
-        require(
-            digest == checksum,
-            "El lote aplicado no coincide con su manifiesto publicado",
-        )
+    decision = classify_batch(state, manifest, batch, checksum)
+
+    if decision["accion"] == "ya_aplicado":
         require(
             spark.catalog.tableExists(f"{DB}.v_citas"),
             "Falta el catálogo asociado al estado del warehouse",
@@ -407,46 +356,25 @@ def publish(
             json.dumps({"lote": batch, "citas_aplicadas": 0, "estado": "ya_aplicado"})
         )
         return
-    info = {
-        "batch_id": batch,
-        "sha256": checksum,
-        "mode": manifest["mode"],
-        "cutoff": upper,
-        "cutoff_time": window["cutoff_ts_utc"],
-        "completed": [],
-    }
-    if manifest["mode"] == "initial":
-        require(saved["last_applied_batch_id"] is None, "Ya hay un histórico publicado")
+
+    info = journal_info(batch, manifest, checksum)
+    if decision["accion"] == "inicial":
         snapshot = prepare(
             spark, root / "medicitas_e2_initial", directory, manifest, checksum
         )
         info.update(
             entries=[], expected=snapshot["citas"], applied_rows=snapshot["citas"]
         )
-    else:
-        require(
-            saved["last_applied_batch_id"] is not None, "Publica primero el histórico"
-        )
-        previous_cutoff = saved["last_applied_cambio_seq"]
-        require(
-            window["from_cambio_seq"] <= previous_cutoff,
-            "Falta un lote anterior para cerrar la ventana",
-        )
-        previous_time = saved.get("last_applied_cutoff_ts_utc")
-        older_same_cut = (
-            upper == previous_cutoff
-            and previous_time is not None
-            and datetime.fromisoformat(info["cutoff_time"])
-            <= datetime.fromisoformat(previous_time)
-        )
-        if upper < previous_cutoff or older_same_cut:
-            document_batch(state_path, dict(info, obsolete=True))
-            print(
-                json.dumps(
-                    {"lote": batch, "citas_aplicadas": 0, "estado": "corte_obsoleto"}
-                )
+    elif decision["accion"] == "obsoleto":
+        document_batch(state_path, dict(info, obsolete=True))
+        print(
+            json.dumps(
+                {"lote": batch, "citas_aplicadas": 0, "estado": "corte_obsoleto"}
             )
-            return
+        )
+        return
+    else:
         info.update(stage_incremental(spark, root, directory, manifest))
+
     write_json(marker, info)
     finish(spark, root, control, state_path, info, fail_after)

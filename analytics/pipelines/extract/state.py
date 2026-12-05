@@ -234,7 +234,12 @@ def mark_batch_applied(
     # Un corte obsoleto se documenta para no reintentarlo, pero no rebota el
     # último corte aplicado ni cambia la marca de actualización.
     if not obsolete:
-        window = (manifest or read_json(batch_path / MANIFEST_FILENAME))["window"]
+        window = (
+            manifest
+            or json.loads(
+                (batch_path / MANIFEST_FILENAME).read_text(encoding="utf-8")
+            )
+        )["window"]
         applied_seq = (
             int(cutoff) if cutoff is not None else int(window["to_cambio_seq"])
         )

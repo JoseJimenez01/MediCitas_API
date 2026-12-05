@@ -13,6 +13,7 @@ RUN pip install --no-cache-dir \
 # y la configuración compartida. El CLI se invoca con `python -m extract`.
 COPY analytics/pipelines/config.py /app/config.py
 COPY analytics/pipelines/extract/ /app/extract/
+COPY analytics/pipelines/validate/ /app/validate/
 COPY analytics/pipelines/load/ /app/load/
 COPY analytics/tests/ /app/tests/
 
