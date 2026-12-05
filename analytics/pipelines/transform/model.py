@@ -1,7 +1,9 @@
 """Fase TRANSFORM: modelo dimensional y reglas de negocio de las citas.
 
-Funciones trasladadas desde el antiguo ``warehouse.py`` sin cambios de lógica.
-La publicación de los DataFrames resultantes vive en ``load.publish``.
+Las reglas sobre datos de origen desvían las filas inválidas a un
+``RejectCollector``; cuando no se pasa colector se comportan de forma estricta
+y lanzan ``ValueError``. La publicación de los DataFrames resultantes vive en
+``load.publish``.
 """
 
 from __future__ import annotations
@@ -11,30 +13,78 @@ from typing import Any
 from pyspark.sql import DataFrame, SparkSession, Window
 from pyspark.sql import functions as F
 
-from config import require
+from .rejects import RejectCollector
 
 STATES = ("reservada", "atendida", "ausente", "cancelada", "reprogramada")
 KEY = ["id_clinica", "id_cita"]
 
 
 def check_rows(
-    frame: DataFrame, key: list[str], mandatory: list[str], name: str
-) -> None:
+    frame: DataFrame,
+    key: list[str],
+    mandatory: list[str],
+    name: str,
+    rejects: RejectCollector | None = None,
+) -> DataFrame:
     null = F.lit(False)
     for column in mandatory:
         null = null | F.col(column).isNull()
-    require(not frame.where(null).take(1), f"{name}: campos obligatorios nulos")
-    duplicates = frame.groupBy(*key).count().where("count > 1")
-    require(not duplicates.take(1), f"{name}: claves duplicadas ({', '.join(key)})")
+    nulos = frame.where(null)
+    duplicate_keys = frame.groupBy(*key).count().where("count > 1").select(*key)
+    duplicados = frame.join(duplicate_keys, key, "left_semi")
+
+    if not nulos.take(1) and not duplicados.take(1):
+        return frame
+    if rejects is None:
+        raise ValueError(f"{name}: campos obligatorios nulos o claves duplicadas")
+
+    rejects.add(name, "nulos_obligatorios", f"{name}: campos obligatorios nulos", nulos)
+    rejects.add(
+        name,
+        "clave_duplicada",
+        f"{name}: claves duplicadas ({', '.join(key)})",
+        duplicados,
+    )
+    return frame.subtract(nulos).subtract(duplicados)
 
 
 def foreign_key(
-    child: DataFrame, parent: DataFrame, key: list[str], description: str
-) -> None:
-    require(
-        not child.join(parent.select(*key), key, "left_anti").take(1),
+    child: DataFrame,
+    parent: DataFrame,
+    key: list[str],
+    description: str,
+    rejects: RejectCollector | None = None,
+    rule: str | None = None,
+) -> DataFrame:
+    huerfanos = child.join(parent.select(*key), key, "left_anti")
+    if not huerfanos.take(1):
+        return child
+    if rejects is None:
+        raise ValueError(f"Referencia ausente: {description}")
+    rejects.add(
+        "citas" if "cita" in description else description.split("→")[0].strip(),
+        rule or "fk",
         f"Referencia ausente: {description}",
+        huerfanos,
     )
+    return child.subtract(huerfanos)
+
+
+def _quarantine_or_raise(
+    frame: DataFrame,
+    condition,
+    entity: str,
+    rule: str,
+    reason: str,
+    rejects: RejectCollector | None,
+) -> DataFrame:
+    invalid = frame.where(condition)
+    if not invalid.take(1):
+        return frame
+    if rejects is None:
+        raise ValueError(reason)
+    rejects.add(entity, rule, reason, invalid)
+    return frame.subtract(invalid)
 
 
 def create_model(
@@ -42,6 +92,7 @@ def create_model(
     window: dict[str, Any],
     spark: SparkSession,
     previous: DataFrame | None = None,
+    rejects: RejectCollector | None = None,
 ) -> dict[str, DataFrame]:
     clinic = (
         frames["clinicas"]
@@ -53,6 +104,16 @@ def create_model(
         )
         .withColumn("clinica_sk", F.concat_ws(":", F.lit("C"), "id_clinica"))
     )
+    zones = list(spark._jvm.java.time.ZoneId.getAvailableZoneIds())
+    clinic = _quarantine_or_raise(
+        clinic,
+        ~F.col("zona_horaria").isin(zones),
+        "clinicas",
+        "zona_horaria_invalida",
+        "La dimensión clínica contiene una zona horaria no reconocida por Spark",
+        rejects,
+    )
+
     professional = (
         frames["profesionales"]
         .select(
@@ -83,20 +144,27 @@ def create_model(
             "servicio_sk", F.concat_ws(":", F.lit("S"), "id_clinica", "id_servicio")
         )
     )
+
     dims = {
         "dim_clinica": (clinic, ["id_clinica"]),
         "dim_profesional": (professional, ["id_clinica", "id_profesional"]),
         "dim_servicio": (service, ["id_clinica", "id_servicio"]),
     }
-    zones = list(spark._jvm.java.time.ZoneId.getAvailableZoneIds())
-    require(
-        not clinic.where(~F.col("zona_horaria").isin(zones)).take(1),
-        "La dimensión clínica contiene una zona horaria no reconocida por Spark",
-    )
     for name, (frame, key) in dims.items():
-        check_rows(frame, key, frame.columns, name)
-    foreign_key(professional, clinic, ["id_clinica"], "profesional → clínica")
-    foreign_key(service, clinic, ["id_clinica"], "servicio → clínica")
+        frame = check_rows(frame, key, frame.columns, name, rejects)
+        dims[name] = (frame, key)
+    clinic = dims["dim_clinica"][0]
+    professional = dims["dim_profesional"][0]
+    service = dims["dim_servicio"][0]
+
+    professional = foreign_key(
+        professional, clinic, ["id_clinica"], "profesional → clínica", rejects, "fk_clinica"
+    )
+    service = foreign_key(
+        service, clinic, ["id_clinica"], "servicio → clínica", rejects, "fk_clinica"
+    )
+    dims["dim_profesional"] = (professional, ["id_clinica", "id_profesional"])
+    dims["dim_servicio"] = (service, ["id_clinica", "id_servicio"])
 
     cita = frames["citas"].select(
         "id_clinica",
@@ -112,31 +180,47 @@ def create_model(
         F.col("actualizada_en_utc").alias("actualizada_utc"),
         "estado",
     )
-    cita = cita.dropDuplicates() if previous is not None else cita
+    if previous is not None:
+        cita = cita.dropDuplicates()
     grain = KEY + ["version"] if previous is not None else KEY
-    check_rows(
+    cita = check_rows(
         cita,
         grain,
         [name for name in cita.columns if name != "id_cita_origen"],
         "citas",
+        rejects,
     )
-    check_rows(cita, ["cambio_seq"], [], "secuencia de citas")
-    require(
-        not cita.where(
-            (~F.col("estado").isin(*STATES))
-            | (F.col("version") < 1)
-            | (F.col("cambio_seq") <= window["from_cambio_seq"])
-            | (F.col("cambio_seq") > window["to_cambio_seq"])
-            | (F.col("fin_programado_utc") <= F.col("programada_utc"))
-            | (F.col("id_cita_origen") == F.col("id_cita"))
-        ).take(1),
+    cita = check_rows(cita, ["cambio_seq"], [], "secuencia de citas", rejects)
+    cita = _quarantine_or_raise(
+        cita,
+        (~F.col("estado").isin(*STATES))
+        | (F.col("version") < 1)
+        | (F.col("cambio_seq") <= window["from_cambio_seq"])
+        | (F.col("cambio_seq") > window["to_cambio_seq"])
+        | (F.col("fin_programado_utc") <= F.col("programada_utc"))
+        | (F.col("id_cita_origen") == F.col("id_cita")),
+        "citas",
+        "cita_invalida",
         "Citas con estado, versión, corte, duración o vínculo de origen inválido",
+        rejects,
     )
-    foreign_key(cita, clinic, ["id_clinica"], "cita → clínica")
-    foreign_key(
-        cita, professional, ["id_clinica", "id_profesional"], "cita → profesional"
+    cita = foreign_key(cita, clinic, ["id_clinica"], "cita → clínica", rejects, "fk_clinica")
+    cita = foreign_key(
+        cita,
+        professional,
+        ["id_clinica", "id_profesional"],
+        "cita → profesional",
+        rejects,
+        "fk_profesional",
     )
-    foreign_key(cita, service, ["id_clinica", "id_servicio"], "cita → servicio")
+    cita = foreign_key(
+        cita,
+        service,
+        ["id_clinica", "id_servicio"],
+        "cita → servicio",
+        rejects,
+        "fk_servicio",
+    )
     if previous is not None:
         newest = Window.partitionBy(*KEY).orderBy(F.desc("version"))
         cita = (
@@ -150,11 +234,13 @@ def create_model(
     identities = cita.select(*KEY)
     if previous is not None:
         identities = identities.unionByName(previous.select(*KEY))
-    foreign_key(
+    origins = foreign_key(
         origins,
         identities.withColumnRenamed("id_cita", "id_cita_origen"),
         ["id_clinica", "id_cita_origen"],
         "reprogramación → cita original",
+        rejects,
+        "fk_reprogramacion",
     )
 
     fact = (

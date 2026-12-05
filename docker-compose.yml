@@ -260,6 +260,8 @@ services:
     - ./analytics/pipelines:/opt/medicitas/pipelines:ro
     - ./analytics/metrics:/opt/medicitas/metrics
     - ./analytics/sql:/opt/medicitas/sql:ro
+    - ./analytics/tests:/opt/medicitas/tests:ro
+    - ./analytics/warehouse:/opt/warehouse
     - olap_data:/opt/medicitas/olap
     - olap_publication:/opt/medicitas/control
     depends_on:

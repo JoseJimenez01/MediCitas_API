@@ -18,9 +18,10 @@ from uuid import uuid4
 from pyspark.sql import DataFrame, SparkSession
 from pyspark.sql import functions as F
 
-from config import DB, SQL_DIR, require
+from config import DB, REJECTS_DIR, SQL_DIR, require
 from extract.state import mark_batch_applied
 from transform.model import KEY, check_rows, create_model, retain_dimension
+from transform.rejects import RejectCollector, build_metrics
 from validate.batch import FILES, load_manifest, sha256
 from validate.window import classify_batch, journal_info
 
@@ -70,6 +71,16 @@ def read_batch(
     return frames, count
 
 
+def _leidos(manifest: dict[str, Any]) -> dict[str, int]:
+    """Filas leídas del lote según el manifiesto."""
+    files = manifest.get("files", {})
+    return {
+        entity: int(files[entity]["rows"])
+        for entity in FILES
+        if entity in files and "rows" in files[entity]
+    }
+
+
 def prepare(
     spark: SparkSession,
     target: Path,
@@ -86,11 +97,17 @@ def prepare(
             "Ya existe otro snapshot inicial. La sustitución e ingesta incremental corresponden a E2-08.",
         )
         return info
+    collector = RejectCollector(spark, manifest["batch_id"], REJECTS_DIR)
     frames, count = read_batch(spark, directory, manifest)
-    model = create_model(frames, manifest["window"], spark)
+    model = create_model(frames, manifest["window"], spark, rejects=collector)
+    summary = collector.summary()
+    collector.write()
+    rejected_citas = summary["por_entidad"].get("citas", 0)
+    expected = count - rejected_citas
+    metrics = build_metrics(_leidos(manifest), summary, expected)
     require(
-        model["fact_cita"].count() == count,
-        "El número de hechos no coincide con el histórico",
+        model["fact_cita"].count() == expected,
+        "El número de hechos no coincide con el histórico válido",
     )
     target.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(prefix=".preparacion-", dir=target.parent) as temporary:
@@ -106,7 +123,7 @@ def prepare(
             .count()
         )
         require(
-            written == count, "El Parquet de hechos no concilia con el lote inicial"
+            written == expected, "El Parquet de hechos no concilia con el lote inicial"
         )
         stamp = datetime.now(timezone.utc)
         latest = spark.createDataFrame(
@@ -116,7 +133,8 @@ def prepare(
         info = {
             "batch_id": manifest["batch_id"],
             "manifest_sha256": checksum,
-            "citas": count,
+            "citas": expected,
+            "metrics": metrics,
         }
         write_json(staging / SNAPSHOT_MARKER, info)
         sync_snapshot(staging)
@@ -167,8 +185,14 @@ def stage_incremental(
     spark: SparkSession, root: Path, directory: Path, manifest: dict[str, Any]
 ) -> dict[str, Any]:
     current = spark.table(f"{DB}.fact_cita")
+    collector = RejectCollector(spark, manifest["batch_id"], REJECTS_DIR)
     frames, _ = read_batch(spark, directory, manifest)
-    model = create_model(frames, manifest["window"], spark, previous=current)
+    model = create_model(
+        frames, manifest["window"], spark, previous=current, rejects=collector
+    )
+    summary = collector.summary()
+    collector.write()
+    rejected_citas = summary["por_entidad"].get("citas", 0)
     old_positions = current.select(
         *KEY,
         F.col("version").alias("version_previa"),
@@ -183,10 +207,19 @@ def stage_incremental(
     applied = changes.count()
     added = changes.where("version_previa IS NULL").count()
     expected = current.count() + added
-    require(
-        expected == manifest["total_citas_in_oltp_at_cutoff"],
-        "El total esperado no concilia con el OLTP. Verifica el orden y la continuidad de los lotes crudos.",
-    )
+    total = int(manifest["total_citas_in_oltp_at_cutoff"])
+    if rejected_citas == 0:
+        require(
+            expected == total,
+            "El total esperado no concilia con el OLTP. Verifica el orden y la continuidad de los lotes crudos.",
+        )
+    else:
+        require(
+            expected <= total,
+            "El total de hechos válidos supera el OLTP; revisa la cuarentena de rechazos.",
+        )
+    metrics = build_metrics(_leidos(manifest), summary, applied)
+    metrics["diferencia_oltp"] = total - expected
 
     generation = (
         root / "medicitas_e2_generations" / f"{manifest['batch_id']}-{uuid4().hex}"
@@ -242,7 +275,13 @@ def stage_incremental(
     sync_dir(generation.parent)
     sync_dir(root)
     changes.unpersist()
-    return {"entries": entries, "expected": expected, "applied_rows": applied}
+    return {
+        "entries": entries,
+        "expected": expected,
+        "applied_rows": applied,
+        "rechazados": rejected_citas,
+        "metrics": metrics,
+    }
 
 
 def document_batch(state_path: Path, info: dict[str, Any]) -> None:
