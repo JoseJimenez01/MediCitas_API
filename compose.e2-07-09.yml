@@ -1,0 +1,61 @@
+services:
+  warehouse:
+    image: apache/spark:3.5.10-scala2.12-java17-python3-ubuntu
+    user: '0:0'
+    profiles:
+    - e2-07-09
+    entrypoint:
+    - /opt/spark/bin/spark-submit
+    - --master
+    - local[2]
+    - --conf
+    - spark.ui.enabled=false
+    - --conf
+    - spark.sql.shuffle.partitions=8
+    - --conf
+    - spark.hadoop.hive.metastore.uris=thrift://hive-metastore:9083
+    - /opt/medicitas/e2-07-09/warehouse.py
+    command:
+    - --help
+    volumes:
+    - ./analytics/e2-07-09:/opt/medicitas/e2-07-09:ro
+    - ./analytics/warehouse:/opt/warehouse
+    - olap_data:/opt/medicitas/olap
+    - olap_publication:/opt/medicitas/control
+    depends_on:
+      hive-metastore:
+        condition: service_healthy
+
+  olap-extractor:
+    entrypoint:
+    - python
+    - /opt/medicitas/e2-07-09/extractor_con_bloqueo.py
+    volumes:
+    - ./analytics/e2-07-09:/opt/medicitas/e2-07-09:ro
+    - olap_publication:/opt/medicitas/control
+
+  spark-thrift-server:
+    image: apache/spark:3.5.10-scala2.12-java17-python3-ubuntu
+    entrypoint:
+    - bash
+    - /opt/medicitas/e2-07-09/start-thrift.sh
+    command: []
+    volumes:
+    - ./analytics/e2-07-09:/opt/medicitas/e2-07-09:ro
+    - olap_publication:/opt/medicitas/control:ro
+    healthcheck:
+      test:
+      - CMD
+      - python3
+      - /opt/medicitas/e2-07-09/thrift_gate.py
+      - health
+
+  superset:
+    environment:
+      SUPERSET_CONFIG_PATH: /opt/medicitas/e2-07-09/superset_config.py
+    volumes:
+    - ./analytics/e2-07-09:/opt/medicitas/e2-07-09:ro
+    - olap_publication:/opt/medicitas/control:ro
+
+volumes:
+  olap_publication: null
