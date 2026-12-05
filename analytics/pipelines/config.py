@@ -24,6 +24,7 @@ METRICS_DIR = Path(os.environ.get("MEDICITAS_METRICS_DIR", ANALYTICS_DIR / "metr
 METRICS_FILE = METRICS_DIR / "dag_runs.jsonl"
 
 SCHEMA_VERSION = "1.0.0"
+SNAPSHOT_MARKER = "_SNAPSHOT.json"
 DB = "medicitas_olap"
 
 

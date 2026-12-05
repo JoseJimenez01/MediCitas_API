@@ -2,6 +2,10 @@
 
 Cubren el contrato del manifiesto, la decisión de ventana/idempotencia que usa
 tanto el CLI como el DAG, y el escritor único del estado `warehouse`.
+
+Se ejecutan con pytest en la imagen del extractor:
+    docker compose --profile olap run --rm --entrypoint pytest olap-extractor \
+        -q tests/unit/test_validate.py
 """
 
 from __future__ import annotations
