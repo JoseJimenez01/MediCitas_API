@@ -1,10 +1,9 @@
 ARG SUPERSET_VERSION=4.1.1
 FROM apache/superset:${SUPERSET_VERSION}
 
-# PyHive + Thrift: driver que permite a Superset consultar Spark SQL
-# a traves del Spark Thrift Server (protocolo HiveServer2).
 USER root
-RUN pip install --no-cache-dir pyhive==0.7.0 thrift==0.20.0 pure-sasl==0.6.2 \
+RUN pip install --no-cache-dir \
+    pyhive==0.7.0 thrift==0.20.0 pure-sasl==0.6.2 psycopg2-binary==2.9.10 \
  && pip install --no-cache-dir --no-deps thrift-sasl==0.4.3
 COPY analytics/superset/superset-entrypoint.sh /usr/local/bin/superset-entrypoint.sh
 RUN chmod +x /usr/local/bin/superset-entrypoint.sh
