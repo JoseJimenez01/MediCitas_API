@@ -15,6 +15,7 @@ La imagen y el código **no contienen secretos**. Todo se inyecta por entorno us
 | `TAG_PG` / `TAG_KC` | Tags de las imágenes `postgres` y `keycloak` | `16-alpine` / `26.0.8` |
 | `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` | Credenciales de bootstrap y base de datos | `postgres` / `secretodesk` / `medicitasdb` |
 | `APP_DB_USER` / `APP_DB_PASSWORD` | Usuario de aplicación sin privilegios de superusuario | `medicitas_app` / `medicitas-local-pass` |
+| `OLAP_DB_USER` / `OLAP_DB_PASSWORD` | Cuenta OLAP de mínimo privilegio (solo 4 vistas sin PII) | `medicitas_olap` / `medicitas-olap-local-pass` |
 | `REDIS_CONNECTION` | Endpoint de Redis en la red de Compose | `redis:6379` |
 | `KC_BOOTSTRAP_ADMIN_USERNAME` / `KC_BOOTSTRAP_ADMIN_PASSWORD` | Admin del realm `master` | `admin` / `admin` |
 | `KEYCLOAK_AUTHORITY` / `KEYCLOAK_VALID_ISSUER` | Emisor OIDC por nombre de servicio | `http://auth:8080/realms/medicitas` |
@@ -22,8 +23,10 @@ La imagen y el código **no contienen secretos**. Todo se inyecta por entorno us
 | `MED_ADMIN_CLIENT_SECRET` | Secret del cliente de aprovisionamiento en Keycloak | `medicitas-provisioning-local` |
 | `TAG_SPARK` / `TAG_HIVE` / `TAG_SUPERSET` / `TAG_AIRFLOW` | Versiones compatibles del stack analítico | `3.5.10` / `3.1.3` / `4.1.1` / `3.4.0` |
 | `SUPERSET_SECRET_KEY` / `SUPERSET_ADMIN_PASSWORD` / `SUPERSET_PORT` | Firma de sesiones, admin de Superset y puerto HTTP | — / `admin` / `8088` |
+| `SUPERSET_CLINIC_PASSWORD` / `SUPERSET_CLINIC_IDS` | Contraseña e IDs de las cuentas restringidas por clínica (`clinica1`..`clinica6`) | `MediCitasOlap123!` / `1,2,3,4,5,6` |
 | `SPARK_MASTER_UI_PORT` / `SPARK_THRIFT_PORT` | UI de Spark y puerto HiveServer2 del Thrift Server | `8082` / `10000` |
 | `AIRFLOW_PORT` / `AIRFLOW_ADMIN_USER` / `AIRFLOW_ADMIN_PASSWORD` | UI de Airflow y credenciales del admin (SimpleAuthManager) | `8085` / `admin` / `admin` |
+| `MEDICITAS_CONTROL` | Directorio compartido para locks (`pipeline.lock`, `queries.lock`) y `publishing.json` | `/opt/medicitas/control` |
 
 ---
 
@@ -41,7 +44,7 @@ La imagen y el código **no contienen secretos**. Todo se inyecta por entorno us
 
 ## 3. Inicialización automática del esquema
 
-Al arrancar, `scripts/api-entrypoint.sh` ejecuta `dotnet Project_MediCitas_API.dll --initialize-only` con reintentos contra la base: si las tablas del dominio no existen, ejecuta `001-schema.sql` y `002-seed.sql`, configura el usuario `medicitas_app` y luego limpia las variables de bootstrap antes de iniciar el servidor web. **No hay que cargar esquemas a mano.**
+Al arrancar, `scripts/api-entrypoint.sh` ejecuta `dotnet Project_MediCitas_API.dll --initialize-only` con reintentos contra la base: si las tablas del dominio no existen, ejecuta `001-schema.sql` y `002-seed.sql`; además aplica de forma idempotente `003-olap-extraction.sql` (versionamiento `cita.version`, `cambio_seq`, vistas sin PII y rol `app_olap_extractor`), configura los usuarios `medicitas_app` y `medicitas_olap` y luego limpia las variables de bootstrap antes de iniciar el servidor web. **No hay que cargar esquemas a mano.**
 
 ---
 
@@ -88,11 +91,7 @@ La API no declara dependencia de ningún servicio analítico: si Spark, Superset
 Airflow caen, el servicio REST sigue arrancando. El detalle del flujo está en
 [`OLAP.md`](OLAP.md).
 
-En Superset, crear la conexión **Spark SQL** con:
-
-```
-hive://hive@spark-thrift-server:10000/default
-```
+En Superset, la conexión **Spark SQL** (`hive://hive@spark-thrift-server:10000/medicitas_olap?auth=NONE`), los datasets `v_citas` y `v_ultima_carga`, el dashboard `medicitas-olap`, los roles mínimos `Clinica_1`..`Clinica_6` y las reglas RLS `id_clinica = <id>` se aprovisionan **automáticamente** al arrancar mediante `analytics/images/superset/entrypoint.sh` y `analytics/superset/bootstrap_superset.py` (sin pasos manuales).
 
 Las versiones son compatibles: Spark 3.5 usa el cliente Hive 2.3.9 y Hive Metastore 3.1.3 conserva los
 métodos Thrift antiguos (Hive 4.x los eliminó y rompería esta combinación).
