@@ -29,7 +29,7 @@ public sealed class MedicalIntegrationTests
     {
         get
         {
-            var baseDate = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(14));
+            var baseDate = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(90));
             var daysUntilMonday = ((int)DayOfWeek.Monday - (int)baseDate.DayOfWeek + 7) % 7;
             return baseDate.AddDays(daysUntilMonday);
         }
