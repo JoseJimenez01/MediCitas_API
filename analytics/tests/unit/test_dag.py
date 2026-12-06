@@ -43,6 +43,22 @@ class DagStructureTests(unittest.TestCase):
         self.assertEqual(task.retry_delay.total_seconds(), 60)
         self.assertEqual(task.execution_timeout.total_seconds(), 1800)
 
+    def test_reintentos_y_regla_de_fallo(self) -> None:
+        dag = self.bag.dags["medicitas_olap"]
+        for task in dag.tasks:
+            self.assertEqual(task.retries, 2, task.task_id)
+            self.assertEqual(task.retry_delay.total_seconds(), 60, task.task_id)
+            self.assertEqual(task.execution_timeout.total_seconds(), 1800, task.task_id)
+            self.assertEqual(task.trigger_rule, "all_success", task.task_id)
+
+    def test_programacion_y_disparo_manual(self) -> None:
+        dag = self.bag.dags["medicitas_olap"]
+        self.assertEqual(type(dag.timetable).__name__, "CronTriggerTimetable")
+        self.assertEqual(dag.timetable.expression, "0 * * * *")
+        self.assertIn("batch_id", dag.params)
+        self.assertIn("periodo_desde", dag.params)
+        self.assertIn("periodo_hasta", dag.params)
+
     def test_verificar_escribe_metricas(self) -> None:
         dag = self.bag.dags["medicitas_olap"]
         code = dag.get_task("verificar").python_callable.__code__

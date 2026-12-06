@@ -24,15 +24,15 @@ docker compose --profile olap run --rm olap-extractor --mode incremental --batch
 docker compose --profile olap run --rm warehouse --batch incremento-01
 ```
 
-El DAG `analytics/dags/medicitas_olap.py` encadena de punta a punta las fases de
-extracción, validación, transformación Spark, publicación atómica y verificación
-(ver [`OLAP.md`](OLAP.md)), manteniendo los CLIs `olap-extractor` y `warehouse` para
-operaciones puntuales y recuperación (`--recover`). El contrato vigente es el
-[lote crudo 1.0.0](EXTRACCION_OLAP.md), con cuatro Parquet, `_MANIFEST.json` y
-`state/watermarks.json` en `olap_data`. El extractor lee el OLTP `bd`. El catálogo
-Hive es Derby embebido en `analytics/metastore/` (no existe `analytics-db`); los
-metadatos de Superset viven en `superset_home`. Los datos analíticos viven en
-`analytics/warehouse`, montado como `/opt/warehouse`.
+El DAG `medicitas_olap` realiza estas mismas operaciones de forma orquestada:
+`extraer → validar → transformar_spark → cargar → verificar`. Puede dispararse con
+`--conf '{"batch_id":"historico-01","periodo_desde":"2026-01-01","periodo_hasta":"2027-01-01"}'`
+y deja un registro por ejecución en `analytics/metrics/dag_runs.jsonl` (ver
+[`OLAP.md`](OLAP.md)). El contrato vigente es el [lote crudo 1.0.0](EXTRACCION_OLAP.md),
+con cuatro Parquet, `_MANIFEST.json` y `state/watermarks.json` en `olap_data`. El extractor
+lee el OLTP `bd`. El catálogo Hive es Derby embebido en `analytics/metastore/` (no existe
+`analytics-db`); los metadatos de Superset viven en `superset_home`. Los datos analíticos
+viven en `analytics/warehouse`, montado como `/opt/warehouse`.
 
 ## Modelo dimensional
 
@@ -45,6 +45,9 @@ metadatos de Superset viven en `superset_home`. Los datos analíticos viven en
 | Servicio | `S:<clínica>:<servicio>` | IDs de clínica y servicio, nombre, especialidad y duración. |
 | Fecha | `YYYYMMDD` | Fecha local, año, mes y día. El hecho la referencia para creación y atención. |
 
+<<<<<<< HEAD
+Spark verifica hashes, columnas, conteos, claves únicas, campos obligatorios y referencias antes de publicar. Las filas que incumplen una regla se escriben en `/opt/warehouse/rejects/<lote>/` con `regla`, `motivo_rechazo`, `entidad`, `batch_id` y marca de tiempo; el pipeline continúa con las válidas y reporta `leídos/válidos/rechazados`. Una dimensión faltante deja de ser un error silencioso: se cuarentena y se explica en las métricas. Las dimensiones pequeñas mantienen sus claves al refrescar los atributos disponibles. Las tablas y vistas se consultan por nombre desde una sesión nueva gracias al catálogo Hive.
+=======
 Spark verifica hashes, columnas, conteos, claves únicas, campos obligatorios y referencias antes de publicar. Una dimensión faltante detiene el lote. Las dimensiones pequeñas mantienen sus claves al refrescar los atributos disponibles; en `dim_profesional` la reconstrucción completa preserva todas las versiones históricas cerradas y sus claves sustitutas. Las tablas y vistas se consultan por nombre desde una sesión nueva gracias al catálogo Hive.
 
 ### Dimensión histórica `dim_profesional` (SCD tipo 2)
@@ -56,11 +59,12 @@ Para conservar la especialidad histórica de cada profesional sin alterar hechos
 - **Intervalos de vigencia sin solapes**: cada versión usa el intervalo semiabierto `[vigente_desde, vigente_hasta)` en UTC. La versión inicial (`version_dim = 1`) nace en `1900-01-01 00:00:00` para cubrir todo el histórico inicial y las versiones abiertas usan `vigente_hasta = 9999-12-31 23:59:59` con `es_actual = true`. Al detectarse un cambio, la versión activa se cierra exactamente en `actualizado_utc` (`es_actual = false`) y la nueva versión abre en ese mismo instante (`es_actual = true`), garantizando contigüidad sin huecos ni solapes. Antes de escribir la generación, `validate_scd2_profesional()` verifica unicidad de `profesional_sk`, una única versión actual por profesional, `vigente_desde < vigente_hasta` y cero solapamientos.
 - **Instante de negocio y estabilidad ante cambios de estado**: las citas nuevas se asocian a `dim_profesional` mediante el instante de negocio `creada_utc` (`creada_utc >= vigente_desde AND creada_utc < vigente_hasta`). Las citas ya existentes en `fact_cita` que reciben actualizaciones de estado (`reservada → atendida`, `cancelada`, `ausente` o `reprogramada`) preservan explícitamente su `profesional_sk` previo (`COALESCE(prev.profesional_sk, resolved_sk)`), por lo que un cambio de estado posterior nunca las desplaza a la versión vigente actual. En una reprogramación, la nueva cita sucesora tiene su propia `creada_utc` y se asocia a la vigencia correspondiente a su creación.
 - **Límite declarado sobre correcciones retroactivas**: el extractor OLAP lee el estado vigente de `v_olap_profesionales` al momento de cada corte y no un registro de auditoría de cambios intermedios del OLTP. En consecuencia: (1) si un profesional cambia de especialidad más de una vez entre dos extracciones consecutivas, solo se observa el estado final del corte; (2) si en el OLTP se edita retroactivamente la especialidad o `actualizado_en` con una fecha anterior a citas ya publicadas en lotes previos, los hechos previamente publicados conservan su `profesional_sk` histórico y no se reasocian retroactivamente salvo mediante una recarga histórica completa planificada.
+>>>>>>> 1f7f86bc2d2a56828b0ae3aed2b8cc3fa4df5258
 
 ## Publicación y recuperación
 
 1. El publicador compara el corte del lote con el último corte aplicado. Rechaza los huecos y conserva la versión mayor por cita. Una reprogramación conserva el registro original y el vínculo de la sucesora. Repetir un lote devuelve `ya_aplicado` con cero cambios.
-2. Prepara y valida una generación Parquet separada. Si una cita cambia de mes, reconstruye tanto la partición anterior como la nueva. Conserva las demás ubicaciones de hechos. Reconcilia el número de citas contra el total del manifiesto.
+2. Prepara y valida una generación Parquet separada. Si una cita cambia de mes, reconstruye tanto la partición anterior como la nueva. Conserva las demás ubicaciones de hechos: un incremento nunca recarga toda la base analítica. Sin rechazos, el total de hechos debe igualar el total del manifiesto; con rechazos, `válidos ≤ total` y la diferencia se reporta en las métricas de la ejecución.
 3. Registra las operaciones pendientes y completadas en `publishing.json`, dentro del volumen `olap_publication`. Cierra las consultas nuevas, espera las sesiones Thrift en curso hasta 180 segundos y actualiza las ubicaciones del catálogo. Después valida los conteos y la marca de última carga, confirma `warehouse` en el estado y retira el diario. El OLTP sigue disponible.
 4. Para simular una interrupción, agrega `--fail-after-partitions 1` al primer intento de publicar un lote nuevo con cambios. Thrift cierra la conexión y Superset devuelve HTTP 503 en solicitudes de datos. Ejecuta la recuperación y actualiza el tablero.
 

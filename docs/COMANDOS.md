@@ -96,6 +96,28 @@ dotnet test Project_MediCitas_API.Tests/Project_MediCitas_API.Tests.csproj
 
 Esperado: **33 passed** (unitarias + integración). El detalle de qué prueba cubre cada requisito funcional e invariante está en [`docs/PRUEBAS.md`](docs/PRUEBAS.md).
 
+### Pruebas y operación del pipeline OLAP
+
+```bash
+# Suite completa (modifica el OLTP de prueba)
+./scripts/olap-e2e.sh
+
+# DAG manual: histórico o reproceso de un lote/periodo
+docker compose exec -T airflow airflow dags test medicitas_olap 2026-12-05T00:00:00 \
+  --conf '{"batch_id":"historico-01","periodo_desde":"2026-01-01","periodo_hasta":"2027-01-01"}'
+
+# Pruebas unitarias/sintéticas del pipeline
+docker compose --profile olap run --rm --entrypoint pytest olap-extractor -q tests/unit
+docker compose run --rm --no-deps --entrypoint python airflow \
+  -m unittest discover -s /opt/medicitas/tests/unit -p 'test_olap_e2_4_e2_5.py'
+
+# Rechazos y métricas
+docker compose exec -T airflow ls -R /opt/warehouse/rejects
+tail -n 5 analytics/metrics/dag_runs.jsonl
+```
+
+El detalle de la trazabilidad OLAP está en [`docs/PRUEBAS.md`](docs/PRUEBAS.md#4-etapa-olap-e2-1-a-e2-10).
+
 **Solo unitarias** (sin requerir contenedores activos):
 
 ```bash

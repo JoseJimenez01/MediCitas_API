@@ -44,6 +44,44 @@ def test_archivo_inexistente_devuelve_lista_vacia(tmp_path: Path) -> None:
     assert read_run_metrics(tmp_path / "sin_archivo.jsonl") == []
 
 
+def test_registro_contiene_cantidades_tiempos_y_estado(tmp_path: Path) -> None:
+    target = tmp_path / "dag_runs.jsonl"
+    write_run_metric(
+        {
+            "dag_run_id": "manual__1",
+            "dag_id": "medicitas_olap",
+            "batch_id": "batch_1",
+            "modo": "incremental",
+            "estado": "aplicado",
+            "inicio": "2026-12-05T00:00:00+00:00",
+            "fin": "2026-12-05T00:01:00+00:00",
+            "duracion_total_s": 60.0,
+            "tareas": {"extraer": {"duracion_s": 1.0}},
+            "metricas": {
+                "leidos": {"citas": 2},
+                "validos": {"citas": 2},
+                "rechazados": {"total": 0},
+                "aplicados": 2,
+            },
+            "indicadores": {"citas": 2},
+            "periodo": {"desde": "2026-01-01", "hasta": "2026-02-01"},
+        },
+        target,
+    )
+    record = read_run_metrics(target)[0]
+    for field in (
+        "dag_run_id",
+        "batch_id",
+        "estado",
+        "tareas",
+        "metricas",
+        "indicadores",
+        "periodo",
+        "duracion_total_s",
+    ):
+        assert field in record
+
+
 def test_lineas_son_json_valido(tmp_path: Path) -> None:
     target = tmp_path / "dag_runs.jsonl"
     write_run_metric(_record("batch_1", "aplicado"), target)

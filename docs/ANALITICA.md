@@ -76,13 +76,21 @@ compartida por `olap-extractor`, Airflow, Spark y el metastore:
 │   ├── profesionales.parquet
 │   └── _MANIFEST.json
 ├── state/                   # watermarks.json y extraction_log.jsonl
-└── curated/                 # tablas Parquet resultantes de la transformacion
 ```
 
+<<<<<<< HEAD
+El DAG `analytics/dags/medicitas_olap.py` lee los lotes con `status="COMPLETE"`,
+dedupica `citas` por `(id_clinica, id_cita)` conservando la mayor `version`, genera el
+modelo dimensional con PySpark y publica las tablas en el catálogo. Las filas
+rechazadas se escriben en `/opt/warehouse/rejects/<batch_id>/` con su motivo y cada
+ejecución se registra en `analytics/metrics/dag_runs.jsonl`. El flujo completo se
+describe en [`OLAP.md`](OLAP.md). El metastore mantiene su catálogo Derby en
+=======
 El DAG unificado `analytics/dags/medicitas_olap.py` encadena extracción, validación,
 transformación PySpark (con cuarentena de rechazos y deduplicación por `version`),
 publicación atómica en el catálogo Hive y verificación de indicadores; el flujo canónico
 se describe en [`OLAP.md`](OLAP.md). El metastore mantiene su catálogo Derby en
+>>>>>>> 1f7f86bc2d2a56828b0ae3aed2b8cc3fa4df5258
 `analytics/metastore/` y las tablas gestionadas de Hive siguen en
 `analytics/warehouse/` (`/opt/warehouse`), montado también en Spark y Airflow.
 
@@ -182,8 +190,11 @@ Verificación usada al implementar:
 - `curl localhost:8085/api/v2/version` → `200` (Airflow).
 - `docker compose logs airflow`: `airflow standalone` levanta api-server, scheduler,
   dag-processor y triggerer; el login es `AIRFLOW_ADMIN_USER` / `AIRFLOW_ADMIN_PASSWORD`.
-- `docker compose exec airflow airflow dags list` incluye `medicitas_olap`
-  y las pruebas unitarias (`test_dag.py`, `test_validate.py`, `test_olap_e2_4_e2_5.py`)
-  validan el DAG y las transformaciones Spark.
+- `docker compose exec airflow airflow dags list` incluye `medicitas_olap` (5 tareas,
+  `max_active_runs=1`) y los dag runs terminan en `success`.
+- Prueba end-to-end: `./scripts/olap-e2e.sh` aplica un histórico y un incremento, y
+  deja una línea en `analytics/metrics/dag_runs.jsonl` con cantidades, tiempos e
+  indicadores. Las suites sintéticas de `analytics/tests/unit` cubren deduplicación
+  inter-ejecución, rechazos, zonas horarias y propagación de fallos.
 - PyHive en Superset sigue conectando a `spark-thrift-server:10000` y `SHOW DATABASES`
   devuelve `default`: el metastore Derby atiende el catálogo compartido con Spark.

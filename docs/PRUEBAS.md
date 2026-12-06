@@ -65,3 +65,24 @@ Passed!  - Failed:     0, Passed:    33, Skipped:     0, Total:    33 - Project_
 | **I6** | Bitácora de auditoría `append-only` | `I5_I6_ModuloAdicional_RLSYBitacoraInmutable` (`UPDATE`, `DELETE` y `TRUNCATE` fallan con `SQLSTATE 42501`). |
 | **I7** | PostgreSQL es la única fuente de verdad al reservar | `RF9_I1_CarreraTieneExactamenteUnaGanadora`, `RF7_RF9_RF10_RF11_I4_I7_I8_CacheYReprogramacionSonCoherentes`. |
 | **I8** | Invalidación inmediata de la caché al cambiar la disponibilidad | `RF7_RF9_RF10_RF11_I4_I7_I8_CacheYReprogramacionSonCoherentes` (verifica `cacheHit` y actualización inmediata tras reservar, reprogramar y cancelar). |
+
+---
+
+## 4. Etapa OLAP (E2-1 a E2-10)
+
+Las pruebas OLAP viven en `analytics/tests/` y se ejecutan en dos imágenes: pytest en
+la del extractor y `unittest` con Spark local en la de Airflow. La suite completa se
+documenta en [`OLAP.md`](OLAP.md#6-pruebas).
+
+| Requisito | Qué verifica | Prueba |
+|---|---|---|
+| **E2-1** | Esquemas sin PII, versión monotónica y prohibición de borrado físico | `test_extraction_e2_1_to_3.py::test_e2_1_e2_10_least_privilege_no_pii_and_no_physical_delete` |
+| **E2-2** | Ventana `(from, cutoff]`, desempate por `cambio_seq` y watermark tras validar | `test_extraction_e2_1_to_3.py::test_e2_1_e2_2_lifecycle_changes_and_monotonic_version`, `::test_e2_2_concurrent_writers_and_timestamp_ties_no_gaps` |
+| **E2-3** | Lotes recuperables, SHA-256 y fallos inyectados | `test_extraction_e2_1_to_3.py::test_e2_3_recoverable_batches_fault_injection_and_state_separation` |
+| **E2-4** | Histórico + incremental, corte, huecos/obsoletos y sin recarga total | `test_olap_e2_4_e2_5.py::test_historico_e_incremental_sin_recargar_particion_intacta`, `test_validate.py::test_classify_*` |
+| **E2-5** | Deduplicación inter-ejecución, versión ganadora, rechazos y zonas horarias | `test_olap_e2_4_e2_5.py` (5 pruebas), `test_rejects_spark.py`, `test_generation.py` |
+| **E2-6** | DAG con 5 tareas, reintentos, parámetros, fallos y métricas JSONL | `test_dag.py`, `test_dag_failure.py`, `test_observability.py` |
+| **E2-7/8/9** | Modelo dimensional, publicación, recuperación e indicadores | `docs/WAREHOUSE_OLAP.md#verificación` |
+| **E2-10** | Permisos mínimos y sin PII | `test_extraction_e2_1_to_3.py` (E2-1/E2-10) |
+
+Recorrido completo: `./scripts/olap-e2e.sh` (advierte: modifica el OLTP de prueba).

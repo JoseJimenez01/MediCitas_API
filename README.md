@@ -200,17 +200,20 @@ La guía canónica es [`docs/OLAP.md`](docs/OLAP.md); el detalle por etapa está
 
 ```text
 OLTP PostgreSQL (bd)
-  └─ vistas sin PII + cambio_seq ──> Airflow (DAG medicitas_olap)
-                                       ├─ extraer ──> olap_data/raw/<batch>/ + state/watermarks.json
-                                       ├─ validar ──> integridad SHA-256, esquema y ventana
-                                       ├─ transformar_spark ──> modelo dimensional + rejects/
-                                       ├─ cargar ──> publicación atómica (publishing.json + queries.lock)
-                                       └─ verificar ──> Spark SQL / Hive (medicitas_olap) ──> Superset
+  └─ vistas sin PII + cambio_seq ──> olap-extractor ──> olap_data/raw/<batch>/
+                                                    └─> state/watermarks.json
+                                          │ (DAG medicitas_olap)
+                                          ▼
+                             Spark: validación y transformación
+                                          ▼
+                    publicación atómica (publishing.json + queries.lock)
+                                          ▼
+                       Spark SQL / Hive (medicitas_olap) ──> Superset
 ```
 
-El DAG `analytics/dags/medicitas_olap.py` orquesta todo el flujo de punta a punta y
-también se mantienen los CLIs `olap-extractor` y `warehouse` con `--profile olap`
-para ejecuciones manuales y recuperación (`--recover`); ver [`docs/OLAP.md`](docs/OLAP.md).
+El DAG `analytics/dags/medicitas_olap.py` encadena las cinco fases. La CLI con
+`--profile olap` sigue disponible para extracciones manuales, backfill y `--recover`,
+pero la ruta normal es el DAG (ver [`docs/OLAP.md`](docs/OLAP.md)).
 
 ### 3.2. Esquemas de extracción
 
@@ -225,9 +228,11 @@ Definidos en `analytics/pipelines/extract/schemas.py`.
 ### 3.4. Descripción del DAG
 
 Airflow 3.4 en modo `standalone` con `analytics/dags` montado como `/opt/airflow/dags`.
-El DAG `medicitas_olap` coordina `extraer → validar → transformar_spark → cargar → verificar`
-con `max_active_runs=1`, `retries=2`, parámetros de reprocesamiento (`batch_id`, `modo`,
-`periodo_desde`, `periodo_hasta`) y métricas en `analytics/metrics/dag_runs.jsonl`.
+El DAG `medicitas_olap` tiene cinco tareas (`extraer`, `validar`, `transformar_spark`,
+`cargar` y `verificar`) con reintentos, parámetros por `conf` (`batch_id`, `modo` y
+periodo), programación `@hourly`, `catchup=False` y `max_active_runs=1` para no
+competir por `olap_data`. Cada ejecución registra conteos, tiempos, indicadores y
+estado en `analytics/metrics/dag_runs.jsonl`.
 
 ### 3.5. Fórmulas de indicadores
 
@@ -251,7 +256,9 @@ y cambia la ubicación de la tabla en el catálogo.
 ### 3.8. Validaciones de integridad y protocolo de publicación y recuperación
 
 Se verifican hashes, esquemas, conteos, nulos, claves duplicadas y foreign keys antes
-de publicar. `publishing.json` registra el progreso por partición; `queries.lock`
+de publicar. Las filas rechazadas se conservan en `/opt/warehouse/rejects/<lote>/` con
+regla y motivo, y las cantidades leídas/válidas/rechazadas/aplicadas se registran por
+ejecución. `publishing.json` registra el progreso por partición; `queries.lock`
 bloquea lecturas nuevas mientras se cambian ubicaciones y `--recover` reanuda una
 publicación interrumpida.
 
@@ -261,6 +268,11 @@ La ventana `(from_cambio_seq, cutoff_seq]` con `LOCK TABLE cita IN SHARE MODE` e
 
 ### 3.10. Matriz requisito–prueba–evidencia
 
+E2-1/E2-2/E2-3/E2-10 y CA2/CA4 en [`docs/EXTRACCION_OLAP.md`](docs/EXTRACCION_OLAP.md);
+E2-4/E2-5/E2-6 en [`docs/PRUEBAS.md`](docs/PRUEBAS.md#4-etapa-olap-e2-1-a-e2-10);
+E2-7/E2-8/E2-9 en [`docs/WAREHOUSE_OLAP.md`](docs/WAREHOUSE_OLAP.md#verificación).
+El recorrido completo está en [`scripts/olap-e2e.sh`](scripts/olap-e2e.sh) y la
+trazabilidad general en [`docs/INFORME_PRUEBAS.md`](docs/INFORME_PRUEBAS.md).
 La trazabilidad completa de Etapa 1 (`RF1`–`RF21`, `I1`–`I8`) y Etapa 2 (`E2-1`–`E2-12`, `CA1`–`CA8`, `R7`), junto con el conjunto pequeño de control y los comandos para correr las pruebas, se encuentra en [`docs/INFORME_PRUEBAS.md`](docs/INFORME_PRUEBAS.md). Detalles específicos por etapa en [`docs/EXTRACCION_OLAP.md`](docs/EXTRACCION_OLAP.md) y [`docs/WAREHOUSE_OLAP.md`](docs/WAREHOUSE_OLAP.md#verificación).
 
 ### 3.11. Informe de rendimiento: condiciones, datos, resultados y limitaciones
@@ -281,7 +293,7 @@ El experimento reproducible de optimización medida (`E2-12` / `R6`) y su conjun
 ├── db/init/01-keycloak-db.sql # base exclusiva de Keycloak (1er arranque del volumen)
 ├── analytics/                 # único lugar del stack analítico (antes olap/ + e2-07-09/)
 │   ├── README.md              # arquitectura, comandos y estado del pipeline
-│   ├── dags/                  # DAGs de Airflow (montado en /opt/airflow/dags)
+│   ├── dags/                  # DAG medicitas_olap (montado en /opt/airflow/dags)
 │   ├── pipelines/             # fases del pipeline OLAP
 │   │   ├── extract/           # extracción incremental (E2-1 a E2-3)
 │   │   ├── transform/         # modelo dimensional

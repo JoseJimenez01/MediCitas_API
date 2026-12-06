@@ -47,6 +47,19 @@ Este informe recoge las **33 pruebas automatizadas** del proyecto y lo que verif
 
 ---
 
+## Cobertura OLAP añadida
+
+La Etapa 2 incorpora suites en `analytics/tests/` con trazabilidad E2-1 a E2-10 en
+[`docs/PRUEBAS.md`](PRUEBAS.md#4-etapa-olap-e2-1-a-e2-10). Resumen de resultados
+verificados en este entorno:
+
+- 21 pruebas pytest de validación/observabilidad (imagen del extractor).
+- 8 pruebas Spark locales de rechazos y generación + 5 de E2-4/E2-5 + 6 de DagBag +
+  1 de propagación de fallos (imagen de Airflow).
+- `airflow dags test medicitas_olap` con lote sintético: DagRun `success` y línea
+  JSONL con cantidades, tiempos, indicadores y estado en `analytics/metrics/`.
+
+El detalle de ejecución y evidencia está en [`docs/OLAP.md`](OLAP.md#6-pruebas).
 ## 3. Trazabilidad de Etapa 2 (`E2-1`–`E2-12` y módulo `R7`)
 
 | Req. | Descripción | Pruebas automatizadas y evidencia reproducible | Resultado obtenido |
