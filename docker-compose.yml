@@ -251,6 +251,13 @@ services:
       AIRFLOW__CORE__LOAD_EXAMPLES: 'False'
       AIRFLOW_ADMIN_USER: ${AIRFLOW_ADMIN_USER:?}
       AIRFLOW_ADMIN_PASSWORD: ${AIRFLOW_ADMIN_PASSWORD:?}
+      POSTGRES_HOST: bd
+      POSTGRES_PORT: '5432'
+      POSTGRES_DB: ${POSTGRES_DB:-medicitasdb}
+      OLAP_DB_USER: ${OLAP_DB_USER:-medicitas_olap}
+      OLAP_DB_PASSWORD: ${OLAP_DB_PASSWORD:?}
+      OLAP_DATA_DIR: /opt/medicitas/olap
+      SPARK_MASTER_URL: local[2]
       MEDICITAS_CONTROL: /opt/medicitas/control
       MEDICITAS_METRICS_DIR: /opt/medicitas/metrics
       PYTHONPATH: /opt/medicitas/pipelines
@@ -265,6 +272,10 @@ services:
     - olap_data:/opt/medicitas/olap
     - olap_publication:/opt/medicitas/control
     depends_on:
+      bd:
+        condition: service_healthy
+      api:
+        condition: service_healthy
       spark-master:
         condition: service_healthy
       hive-metastore:
