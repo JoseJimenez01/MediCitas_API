@@ -94,6 +94,5 @@ En Superset, crear la conexión **Spark SQL** con:
 hive://hive@spark-thrift-server:10000/default
 ```
 
-La API espera a que **todos** estos servicios estén `healthy` antes de iniciar. Las versiones
-son compatibles: Spark 3.5 usa el cliente Hive 2.3.9 y Hive Metastore 3.1.3 conserva los
+Las versiones son compatibles: Spark 3.5 usa el cliente Hive 2.3.9 y Hive Metastore 3.1.3 conserva los
 métodos Thrift antiguos (Hive 4.x los eliminó y rompería esta combinación).

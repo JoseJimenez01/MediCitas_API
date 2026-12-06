@@ -50,4 +50,9 @@ def lock(
 def initialize_locks(control: Path) -> None:
     control.mkdir(parents=True, exist_ok=True)
     for name in ("pipeline.lock", "queries.lock"):
-        (control / name).touch(exist_ok=True)
+        lock_file = control / name
+        lock_file.touch(exist_ok=True)
+        try:
+            os.chmod(lock_file, 0o644)
+        except PermissionError:
+            pass

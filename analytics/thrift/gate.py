@@ -7,7 +7,7 @@ import socket
 import sys
 from pathlib import Path
 
-from load.publication import lock
+from load.publication import initialize_locks, lock
 
 CONTROL = Path(os.environ.get("MEDICITAS_CONTROL", "/opt/medicitas/control"))
 BIND = ("0.0.0.0", 10000)
@@ -57,6 +57,10 @@ async def session(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) ->
 
 
 async def serve() -> None:
+    try:
+        initialize_locks(CONTROL)
+    except PermissionError:
+        pass
     server = await asyncio.start_server(session, *BIND)
     async with server:
         await server.serve_forever()

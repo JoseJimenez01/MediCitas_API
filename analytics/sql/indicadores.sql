@@ -2,6 +2,8 @@ CREATE OR REPLACE TEMP VIEW periodo_evaluado AS
 SELECT *
 FROM medicitas_olap.v_citas
 WHERE id_clinica = ${hivevar:clinica}
+  AND mes_atencion >= date_format(DATE '${hivevar:desde}', 'yyyy-MM')
+  AND mes_atencion <= date_format(date_sub(DATE '${hivevar:hasta}', 1), 'yyyy-MM')
   AND fecha_atencion >= DATE '${hivevar:desde}'
   AND fecha_atencion < DATE '${hivevar:hasta}';
 

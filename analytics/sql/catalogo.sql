@@ -16,7 +16,11 @@ CREATE TABLE IF NOT EXISTS medicitas_olap.dim_profesional (
     id_especialidad INT,
     especialidad STRING,
     activo BOOLEAN,
-    actualizado_utc TIMESTAMP
+    actualizado_utc TIMESTAMP,
+    version_dim INT,
+    vigente_desde TIMESTAMP,
+    vigente_hasta TIMESTAMP,
+    es_actual BOOLEAN
 ) USING PARQUET LOCATION '__SNAPSHOT_ROOT__/dim_profesional';
 
 CREATE TABLE IF NOT EXISTS medicitas_olap.dim_servicio (

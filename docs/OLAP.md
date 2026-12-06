@@ -36,6 +36,7 @@ los datos gestionados en `/opt/warehouse` y el control de publicación en
 ```text
 bd (OLTP)
   → v_olap_* (sin PII, cambio_seq)
+<<<<<<< HEAD
   → olap-extractor → raw/<batch_id>/ + state/watermarks.json
   → DAG medicitas_olap:
        extraer → validar → transformar_spark → cargar → verificar
@@ -47,6 +48,15 @@ bd (OLTP)
 El DAG admite programación `@hourly` y disparo manual con `--conf` (`batch_id`,
 `modo`, `periodo_desde`, `periodo_hasta`). Con `batch_id` se reprocesa un lote sin
 editar código. `max_active_runs=1` evita ejecuciones solapadas.
+=======
+  → DAG medicitas_olap: extraer → validar → transformar_spark → cargar → verificar
+  → raw/<batch_id>/ + state/watermarks.json + warehouse/rejects/
+  → medicitas_olap.{dim_*,fact_cita,v_citas,v_ultima_carga}
+  → spark-thrift-server (gate.py) → Superset
+```
+
+El DAG `analytics/dags/medicitas_olap.py` encadena todas las fases (con `max_active_runs=1`, reintentos y parámetros para reprocesamiento) y también se conservan los CLIs `olap-extractor` y `warehouse` tras el perfil `olap` para ejecución manual, backfill y recuperación (`--recover`).
+>>>>>>> 1f7f86bc2d2a56828b0ae3aed2b8cc3fa4df5258
 
 ## 3. Compose único
 
@@ -66,6 +76,7 @@ editar código. `max_active_runs=1` evita ejecuciones solapadas.
 
 | Etapa | Estado | Código |
 |---|---|---|
+<<<<<<< HEAD
 | Extracción incremental y corte consistente (E2-1 a E2-3) | Implementada | `analytics/pipelines/extract/` |
 | Carga histórica e incremental, huecos y obsoletos (E2-4) | Implementada | `transform/generation.py`, `load/publish.py` |
 | Transformación PySpark, rechazos y métricas (E2-5) | Implementada | `transform/model.py`, `transform/rejects.py` |
@@ -73,6 +84,14 @@ editar código. `max_active_runs=1` evita ejecuciones solapadas.
 | Validación pura y escritor único de estado | Implementada | `pipelines/validate/`, `extract/state.py` |
 | Publicación atómica y recuperación | Implementada | `load/publish.py`, `load/publication.py` |
 | Dashboard y fórmulas | Implementados | `analytics/superset/dashboards/`, `analytics/sql/indicadores.sql` |
+=======
+| Extracción incremental y corte consistente | Implementada | `analytics/pipelines/extract/extractor.py` |
+| Validación de integridad del lote (SHA-256, esquema, conteos) | Implementada | `analytics/pipelines/extract/state.py` |
+| Transformación dimensional y SCD tipo 2 (`dim_profesional`) | Implementada | `analytics/pipelines/transform/model.py` |
+| Publicación atómica y recuperación | Implementada | `analytics/pipelines/load/publish.py`, `load/publication.py` |
+| Orquestación extract → validate → transform → publish → verify | Implementada | `analytics/dags/medicitas_olap.py` |
+| Dashboard, fórmulas, roles por clínica y RLS automatizados | Implementados | `analytics/superset/dashboards/`, `analytics/superset/bootstrap_superset.py`, `analytics/sql/indicadores.sql` |
+>>>>>>> 1f7f86bc2d2a56828b0ae3aed2b8cc3fa4df5258
 
 ## 5. Comandos
 
@@ -85,6 +104,7 @@ docker compose --profile olap run --rm olap-extractor --mode initial --batch-id 
 docker compose --profile olap run --rm warehouse --batch historico-01
 docker compose --profile olap run --rm warehouse --recover
 
+<<<<<<< HEAD
 # DAG: histórico, incremento y reproceso por periodo
 docker compose exec -T airflow airflow dags test medicitas_olap 2026-12-05T00:00:00 \
   --conf '{"batch_id":"historico-01","periodo_desde":"2026-01-01","periodo_hasta":"2027-01-01"}'
@@ -95,6 +115,18 @@ docker compose exec -T airflow airflow dags test medicitas_olap 2026-12-05T00:00
 # Rechazos y métricas
 docker compose exec -T airflow ls -R /opt/warehouse/rejects
 tail -n 5 analytics/metrics/dag_runs.jsonl
+=======
+# Verificación de aislamiento en Superset (CA7) y consultas de indicadores
+docker compose exec -T \
+  -e SUPERSET_BASE_URL=http://superset:8088 \
+  -e SUPERSET_ADMIN_PASSWORD=admin \
+  -e SUPERSET_CLINIC_PASSWORD=MediCitasOlap123! \
+  airflow python /opt/medicitas/tests/test_superset_isolation_ca7.py -v
+docker compose exec -T spark-thrift-server /opt/spark/bin/beeline \
+  -u jdbc:hive2://localhost:10000/medicitas_olap -n hive \
+  --hivevar clinica=1 --hivevar desde=2026-10-01 --hivevar hasta=2026-11-01 \
+  -f /opt/medicitas/sql/indicadores.sql
+>>>>>>> 1f7f86bc2d2a56828b0ae3aed2b8cc3fa4df5258
 ```
 
 ## 6. Pruebas
@@ -118,5 +150,6 @@ La matriz requisito–prueba está en [`docs/PRUEBAS.md`](PRUEBAS.md#4-etapa-ola
 
 - [Extracción y esquemas](EXTRACCION_OLAP.md)
 - [Warehouse, indicadores y recuperación](WAREHOUSE_OLAP.md)
+- [Informe de optimización medida (E2-12)](RENDIMIENTO_OLAP.md)
 - [Decisiones del stack](ANALITICA.md)
 - [Estructura general del repositorio](../README.md#4-estructura-del-repositorio)

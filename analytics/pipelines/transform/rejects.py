@@ -47,7 +47,10 @@ class RejectCollector:
     def _union(self) -> DataFrame | None:
         if not self._parts:
             return None
-        return reduce(lambda left, right: left.unionByName(right), self._parts)
+        return reduce(
+            lambda left, right: left.unionByName(right, allowMissingColumns=True),
+            self._parts,
+        )
 
     def summary(self) -> dict[str, Any]:
         """Cantidades totales, por entidad y por regla incumplida."""

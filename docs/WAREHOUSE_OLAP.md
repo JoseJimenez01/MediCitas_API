@@ -8,7 +8,13 @@ Aplica los archivos en la raíz de MediCitas. Si falta `.env`, créalo a partir 
 docker compose up -d --build
 docker compose --profile olap run --build --rm olap-extractor --mode initial --batch-id historico-01
 docker compose --profile olap run --rm warehouse --batch historico-01
+```
+
+La inicialización de Superset —incluyendo migraciones, usuario evaluador `admin`, importación del dashboard `tablero-superset.zip`, cuentas/roles restringidos por clínica (`clinica1`..`clinica6`) y reglas RLS— se ejecuta automáticamente al arrancar el contenedor `superset` mediante `analytics/images/superset/entrypoint.sh` y `analytics/superset/bootstrap_superset.py`. Si necesitas re-importar manualmente tras editar el zip:
+
+```sh
 docker compose exec -T superset superset import-dashboards -p /opt/medicitas/superset/dashboards/tablero-superset.zip -u admin
+docker compose exec -T superset python /opt/medicitas/superset/bootstrap_superset.py
 ```
 
 Si ya existe un histórico crudo completo, omite la extracción e indica su ID al publicador. Aplica un incremento después de modificar citas sintéticas.
@@ -35,11 +41,25 @@ viven en `analytics/warehouse`, montado como `/opt/warehouse`.
 | Dimensión | Clave sustituta | Origen y atributos |
 |---|---|---|
 | Clínica | `C:<clínica>` | ID de clínica, nombre, identificador y zona horaria. |
-| Profesional | `P:<clínica>:<profesional>` | IDs de clínica y profesional, nombre, especialidad, actividad y actualización. |
+| Profesional (SCD tipo 2) | `P:<clínica>:<profesional>:v<version_dim>` | IDs de clínica y profesional, nombre, especialidad (`id_especialidad`, `especialidad`), `activo`, `actualizado_utc`, `version_dim`, `vigente_desde`, `vigente_hasta` y `es_actual`. |
 | Servicio | `S:<clínica>:<servicio>` | IDs de clínica y servicio, nombre, especialidad y duración. |
 | Fecha | `YYYYMMDD` | Fecha local, año, mes y día. El hecho la referencia para creación y atención. |
 
+<<<<<<< HEAD
 Spark verifica hashes, columnas, conteos, claves únicas, campos obligatorios y referencias antes de publicar. Las filas que incumplen una regla se escriben en `/opt/warehouse/rejects/<lote>/` con `regla`, `motivo_rechazo`, `entidad`, `batch_id` y marca de tiempo; el pipeline continúa con las válidas y reporta `leídos/válidos/rechazados`. Una dimensión faltante deja de ser un error silencioso: se cuarentena y se explica en las métricas. Las dimensiones pequeñas mantienen sus claves al refrescar los atributos disponibles. Las tablas y vistas se consultan por nombre desde una sesión nueva gracias al catálogo Hive.
+=======
+Spark verifica hashes, columnas, conteos, claves únicas, campos obligatorios y referencias antes de publicar. Una dimensión faltante detiene el lote. Las dimensiones pequeñas mantienen sus claves al refrescar los atributos disponibles; en `dim_profesional` la reconstrucción completa preserva todas las versiones históricas cerradas y sus claves sustitutas. Las tablas y vistas se consultan por nombre desde una sesión nueva gracias al catálogo Hive.
+
+### Dimensión histórica `dim_profesional` (SCD tipo 2)
+
+Para conservar la especialidad histórica de cada profesional sin alterar hechos pasados (módulo obligatorio para grupos de tres), `medicitas_olap.dim_profesional` implementa Slowly Changing Dimension tipo 2:
+
+- **Clave de negocio y clave sustituta estable**: cada versión de `(id_clinica, id_profesional)` recibe `version_dim` incremental (`1, 2, ...`) y clave sustituta determinista `P:<id_clinica>:<id_profesional>:v<version_dim>`. Reconstruir el Parquet completo de la dimensión en cargas incrementales nunca regenera ni modifica claves de versiones anteriores.
+- **Atributos rastreados**: `profesional`, `id_especialidad`, `especialidad` y `activo`. Repetir un lote o actualizar `actualizado_utc` sin cambios en estos atributos es idempotente y no crea una nueva versión.
+- **Intervalos de vigencia sin solapes**: cada versión usa el intervalo semiabierto `[vigente_desde, vigente_hasta)` en UTC. La versión inicial (`version_dim = 1`) nace en `1900-01-01 00:00:00` para cubrir todo el histórico inicial y las versiones abiertas usan `vigente_hasta = 9999-12-31 23:59:59` con `es_actual = true`. Al detectarse un cambio, la versión activa se cierra exactamente en `actualizado_utc` (`es_actual = false`) y la nueva versión abre en ese mismo instante (`es_actual = true`), garantizando contigüidad sin huecos ni solapes. Antes de escribir la generación, `validate_scd2_profesional()` verifica unicidad de `profesional_sk`, una única versión actual por profesional, `vigente_desde < vigente_hasta` y cero solapamientos.
+- **Instante de negocio y estabilidad ante cambios de estado**: las citas nuevas se asocian a `dim_profesional` mediante el instante de negocio `creada_utc` (`creada_utc >= vigente_desde AND creada_utc < vigente_hasta`). Las citas ya existentes en `fact_cita` que reciben actualizaciones de estado (`reservada → atendida`, `cancelada`, `ausente` o `reprogramada`) preservan explícitamente su `profesional_sk` previo (`COALESCE(prev.profesional_sk, resolved_sk)`), por lo que un cambio de estado posterior nunca las desplaza a la versión vigente actual. En una reprogramación, la nueva cita sucesora tiene su propia `creada_utc` y se asocia a la vigencia correspondiente a su creación.
+- **Límite declarado sobre correcciones retroactivas**: el extractor OLAP lee el estado vigente de `v_olap_profesionales` al momento de cada corte y no un registro de auditoría de cambios intermedios del OLTP. En consecuencia: (1) si un profesional cambia de especialidad más de una vez entre dos extracciones consecutivas, solo se observa el estado final del corte; (2) si en el OLTP se edita retroactivamente la especialidad o `actualizado_en` con una fecha anterior a citas ya publicadas en lotes previos, los hechos previamente publicados conservan su `profesional_sk` histórico y no se reasocian retroactivamente salvo mediante una recarga histórica completa planificada.
+>>>>>>> 1f7f86bc2d2a56828b0ae3aed2b8cc3fa4df5258
 
 ## Publicación y recuperación
 
@@ -52,9 +72,24 @@ Spark verifica hashes, columnas, conteos, claves únicas, campos obligatorios y 
 docker compose --profile olap run --rm warehouse --recover
 ```
 
-## Consultas y dashboard
+## Consultas, dashboard y aislamiento (E2-9 y E2-10)
 
-Usa el [dashboard](http://localhost:8088/superset/dashboard/medicitas-olap/) con el usuario evaluador. Filtra por clínica y periodo de atención. Aplica los desgloses por profesional o servicio según el gráfico. La última carga muestra el ID y la hora UTC de publicación. La caché de datos y los resultados asíncronos de Superset están deshabilitados. Las reglas de acceso por clínica corresponden a E2-10.
+Usa el [dashboard](http://localhost:8088/superset/dashboard/medicitas-olap/) con el usuario evaluador `admin` (contraseña `SUPERSET_ADMIN_PASSWORD`) o con las cuentas restringidas por clínica `clinica1`..`clinica6` (contraseña `SUPERSET_CLINIC_PASSWORD`). Filtra por clínica y periodo de atención. Aplica los desgloses por profesional o servicio según el gráfico. La última carga muestra el ID y la hora UTC de publicación. La caché de datos (`DATA_CACHE_CONFIG`), la caché general (`CACHE_CONFIG`) y los resultados asíncronos están deshabilitados (`NullCache` + encabezado `Cache-Control: no-store`).
+
+### Política de aislamiento en Superset (E2-10 / CA7)
+
+- **Roles de mínimo privilegio por clínica (`Clinica_1`..`Clinica_6`)**: cada cuenta `clinica<id>` tiene asignado exclusivamente el rol `Clinica_<id>`. El rol concede lectura del dashboard `medicitas-olap`, de sus gráficos y `datasource_access` únicamente sobre `v_citas` y `v_ultima_carga`. Excluye explícitamente SQL Lab, acceso a nivel de base de datos/tablas base (`fact_cita`, `dim_*`) y cualquier permiso de escritura sobre datasets, reglas RLS, conexiones, gráficos o dashboards.
+- **Seguridad por filas (RLS)**: las reglas `rls_clinica_<id>` (`filter_type = Regular`, cláusula `id_clinica = <id>`) se aplican automáticamente sobre todos los datasets expuestos que contienen la columna `id_clinica` (`v_citas`). `v_ultima_carga` contiene únicamente la marca global de frescura del warehouse (`lote`, `actualizado_utc`), sin datos de clínicas ni pacientes.
+- **Aislamiento de dashboards (`DASHBOARD_RBAC = True`)**: el acceso a cada dashboard se gobierna por roles explícitos; una cuenta de clínica no puede consultar dashboards restringidos a otra clínica ni al administrador.
+- **Verificación automatizada (`CA7`)**: `analytics/tests/test_superset_isolation_ca7.py` valida el aprovisionamiento automático, el aislamiento de gráficos y datasets, los intentos de manipulación de filtros y cláusulas `WHERE`, la ausencia de fugas por caché entre clínicas, el rechazo (`403`) en SQL Lab y edición de objetos, y el bloqueo de dashboards ajenos:
+
+```sh
+docker compose exec -T \
+  -e SUPERSET_BASE_URL=http://superset:8088 \
+  -e SUPERSET_ADMIN_PASSWORD=admin \
+  -e SUPERSET_CLINIC_PASSWORD=MediCitasOlap123! \
+  airflow python /opt/medicitas/tests/test_superset_isolation_ca7.py -v
+```
 
 | Indicador | Fórmula |
 |---|---|

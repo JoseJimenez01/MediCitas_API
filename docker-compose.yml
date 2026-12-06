@@ -216,6 +216,8 @@ services:
       SUPERSET_SECRET_KEY: ${SUPERSET_SECRET_KEY:?}
       SUPERSET__SQLALCHEMY_DATABASE_URI: sqlite:////app/superset_home/superset.db
       ADMIN_PASSWORD: ${SUPERSET_ADMIN_PASSWORD:?}
+      SUPERSET_CLINIC_PASSWORD: ${SUPERSET_CLINIC_PASSWORD:?}
+      SUPERSET_CLINIC_IDS: ${SUPERSET_CLINIC_IDS:-1,2,3,4,5,6}
       SUPERSET_CONFIG_PATH: /opt/medicitas/superset/superset_config.py
       MEDICITAS_CONTROL: /opt/medicitas/control
     volumes:
@@ -251,13 +253,21 @@ services:
       AIRFLOW__CORE__LOAD_EXAMPLES: 'False'
       AIRFLOW_ADMIN_USER: ${AIRFLOW_ADMIN_USER:?}
       AIRFLOW_ADMIN_PASSWORD: ${AIRFLOW_ADMIN_PASSWORD:?}
+      POSTGRES_HOST: bd
+      POSTGRES_PORT: '5432'
+      POSTGRES_DB: ${POSTGRES_DB:-medicitasdb}
+      OLAP_DB_USER: ${OLAP_DB_USER:-medicitas_olap}
+      OLAP_DB_PASSWORD: ${OLAP_DB_PASSWORD:?}
+      OLAP_DATA_DIR: /opt/medicitas/olap
+      SPARK_MASTER_URL: local[2]
       MEDICITAS_CONTROL: /opt/medicitas/control
       MEDICITAS_METRICS_DIR: /opt/medicitas/metrics
-      PYTHONPATH: /opt/medicitas/pipelines
+      PYTHONPATH: /opt/medicitas/pipelines:/opt/medicitas
     volumes:
     - airflow_home:/opt/airflow
     - ./analytics/dags:/opt/airflow/dags
     - ./analytics/pipelines:/opt/medicitas/pipelines:ro
+    - ./analytics/benchmark:/opt/medicitas/benchmark
     - ./analytics/metrics:/opt/medicitas/metrics
     - ./analytics/sql:/opt/medicitas/sql:ro
     - ./analytics/tests:/opt/medicitas/tests:ro
@@ -265,6 +275,10 @@ services:
     - olap_data:/opt/medicitas/olap
     - olap_publication:/opt/medicitas/control
     depends_on:
+      bd:
+        condition: service_healthy
+      api:
+        condition: service_healthy
       spark-master:
         condition: service_healthy
       hive-metastore:

@@ -17,7 +17,7 @@ from config import CONTROL_DIR, OLAP_DATA_DIR, OLAP_RAW_DIR, WAREHOUSE_DIR
 from extract.extractor import run_extraction
 from extract.state import load_state, validate_batch_directory
 from load.publish import document_batch, finish
-from load.publication import initialize_locks, read_json, write_json
+from load.publication import initialize_locks, lock, read_json, write_json
 from observability import write_run_metric
 from spark import build_session
 from transform.generation import prepare, stage_incremental
@@ -79,15 +79,17 @@ def medicitas_olap():
                 "extraer",
             )
 
-        state = load_state(OLAP_DATA_DIR)
-        modo = params.get("modo") or "auto"
-        if modo == "auto":
-            modo = (
-                "initial"
-                if state["extraction"].get("initial_cutoff_seq") is None
-                else "incremental"
-            )
-        result = run_extraction(mode=modo)
+        initialize_locks(CONTROL_DIR)
+        with lock(CONTROL_DIR / "pipeline.lock"):
+            state = load_state(OLAP_DATA_DIR)
+            modo = params.get("modo") or "auto"
+            if modo == "auto":
+                modo = (
+                    "initial"
+                    if state["extraction"].get("initial_cutoff_seq") is None
+                    else "incremental"
+                )
+            result = run_extraction(mode=modo)
         return _timed(
             {
                 "batch_id": result.batch_id,
@@ -242,9 +244,15 @@ def medicitas_olap():
 
         filtros = ""
         if desde:
-            filtros += f" AND fecha_atencion >= DATE '{desde}'"
+            filtros += (
+                f" AND mes_atencion >= date_format(DATE '{desde}', 'yyyy-MM')"
+                f" AND fecha_atencion >= DATE '{desde}'"
+            )
         if hasta:
-            filtros += f" AND fecha_atencion < DATE '{hasta}'"
+            filtros += (
+                f" AND mes_atencion <= date_format(date_sub(DATE '{hasta}', 1), 'yyyy-MM')"
+                f" AND fecha_atencion < DATE '{hasta}'"
+            )
         query = f"""
             SELECT COUNT(*) AS total,
                    SUM(CASE WHEN estado = 'ausente' THEN 1 ELSE 0 END) AS ausentes,

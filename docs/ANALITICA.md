@@ -31,8 +31,8 @@ Razón de esta combinación:
   dag-processor y triggerer en **un solo contenedor**, como pedía el diseño.
 - El provider `apache-airflow-providers-apache-spark` `6.3.4` exige `pyspark>=4.0` y
   `pyspark-client`; por eso se fija `5.3.2`, que es compatible con Spark 3.5.10.
-- La API .NET 8 no consume Spark directamente: solo espera a que los servicios estén
-  `healthy`. No se agregó ODBC/JDBC ni paquetes NuGet.
+- La API .NET 8 no consume Spark directamente ni depende de los servicios analíticos;
+  no se agregó ODBC/JDBC ni paquetes NuGet.
 
 Driver de Superset: `pyhive==0.7.0`, `thrift==0.20.0`, `pure-sasl==0.6.2` y
 `thrift-sasl==0.4.3`. Cadena de conexión en Superset:
@@ -78,12 +78,19 @@ compartida por `olap-extractor`, Airflow, Spark y el metastore:
 ├── state/                   # watermarks.json y extraction_log.jsonl
 ```
 
+<<<<<<< HEAD
 El DAG `analytics/dags/medicitas_olap.py` lee los lotes con `status="COMPLETE"`,
 dedupica `citas` por `(id_clinica, id_cita)` conservando la mayor `version`, genera el
 modelo dimensional con PySpark y publica las tablas en el catálogo. Las filas
 rechazadas se escriben en `/opt/warehouse/rejects/<batch_id>/` con su motivo y cada
 ejecución se registra en `analytics/metrics/dag_runs.jsonl`. El flujo completo se
 describe en [`OLAP.md`](OLAP.md). El metastore mantiene su catálogo Derby en
+=======
+El DAG unificado `analytics/dags/medicitas_olap.py` encadena extracción, validación,
+transformación PySpark (con cuarentena de rechazos y deduplicación por `version`),
+publicación atómica en el catálogo Hive y verificación de indicadores; el flujo canónico
+se describe en [`OLAP.md`](OLAP.md). El metastore mantiene su catálogo Derby en
+>>>>>>> 1f7f86bc2d2a56828b0ae3aed2b8cc3fa4df5258
 `analytics/metastore/` y las tablas gestionadas de Hive siguen en
 `analytics/warehouse/` (`/opt/warehouse`), montado también en Spark y Airflow.
 
