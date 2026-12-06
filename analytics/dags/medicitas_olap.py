@@ -244,9 +244,15 @@ def medicitas_olap():
 
         filtros = ""
         if desde:
-            filtros += f" AND fecha_atencion >= DATE '{desde}'"
+            filtros += (
+                f" AND mes_atencion >= date_format(DATE '{desde}', 'yyyy-MM')"
+                f" AND fecha_atencion >= DATE '{desde}'"
+            )
         if hasta:
-            filtros += f" AND fecha_atencion < DATE '{hasta}'"
+            filtros += (
+                f" AND mes_atencion <= date_format(date_sub(DATE '{hasta}', 1), 'yyyy-MM')"
+                f" AND fecha_atencion < DATE '{hasta}'"
+            )
         query = f"""
             SELECT COUNT(*) AS total,
                    SUM(CASE WHEN estado = 'ausente' THEN 1 ELSE 0 END) AS ausentes,

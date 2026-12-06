@@ -268,9 +268,7 @@ La trazabilidad general está en [`docs/INFORME_PRUEBAS.md`](docs/INFORME_PRUEBA
 
 ### 3.11. Informe de rendimiento: condiciones, datos, resultados y limitaciones
 
-`docs/WAREHOUSE_OLAP.md` registra la evidencia de 61 425 citas, el filtro de partición
-y la reconciliación tras recuperación (61 426). No se han ejecutado nuevas mediciones
-de rendimiento en este entorno tras la reorganización.
+El experimento reproducible de optimización medida (`E2-12` / `R6`) y su conjunto sintético parametrizable (volumen y semilla) viven en `analytics/benchmark/` (`generate_dataset.py`, `run_benchmark.py` y datos crudos en `results_e2_12.json`). El informe completo —con condiciones controladas, plan físico `EXPLAIN FORMATTED`, 5 ejecuciones alternadas por variante, verificación exacta de equivalencia y análisis de caché, calentamiento, dispersión y limitaciones— está en [`docs/RENDIMIENTO_OLAP.md`](docs/RENDIMIENTO_OLAP.md). Sobre 600 000 citas (12 particiones mensuales, semilla `20261205`), activar la poda estática de particiones por `mes_atencion` redujo la mediana de `489.21 ms` a `310.57 ms` (**1.58×**, `-36.52 %`) con resultados idénticos, y la optimización quedó aplicada en `analytics/sql/indicadores.sql` y `analytics/dags/medicitas_olap.py`.
 
 ---
 

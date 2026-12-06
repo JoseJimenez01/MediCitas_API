@@ -1,0 +1,133 @@
+{
+  "timestamp_utc": "2026-12-06T01:32:57.586837+00:00",
+  "environment": {
+    "python": "3.12.16",
+    "spark": "3.5.10",
+    "os": "Linux 7.3.7-2-cachyos-bore",
+    "cpu_count": 16,
+    "mem_total_gb": 15.32,
+    "spark_master": "local[2]",
+    "shuffle_partitions": "8"
+  },
+  "dataset": {
+    "rows": 600000,
+    "seed": 20261205,
+    "clinics": 4,
+    "specialties": 6,
+    "professionals_per_clinic": 12,
+    "services_per_clinic": 6,
+    "months": 12,
+    "files_per_month": 4,
+    "fact_parquet_files": 12,
+    "total_parquet_bytes": 10595132,
+    "output_dir": "/tmp/medicitas_benchmark"
+  },
+  "query_params": {
+    "clinica": 1,
+    "desde": "2026-10-01",
+    "hasta": "2026-11-01"
+  },
+  "equivalence_verified": true,
+  "result_groups": 72,
+  "result_total_citas": 12619,
+  "sample_rows": [
+    {
+      "profesional": "Dr. C1-P01",
+      "servicio": "Consulta Cardiologia",
+      "total_citas": 186,
+      "reprogramadas": 15,
+      "ausentismo_pct": 20.0,
+      "cancelacion_pct": 9.94,
+      "anticipacion_horas": 114.05
+    },
+    {
+      "profesional": "Dr. C1-P01",
+      "servicio": "Consulta Dermatologia",
+      "total_citas": 179,
+      "reprogramadas": 9,
+      "ausentismo_pct": 12.98,
+      "cancelacion_pct": 13.53,
+      "anticipacion_horas": 118.82
+    },
+    {
+      "profesional": "Dr. C1-P01",
+      "servicio": "Consulta Ginecologia",
+      "total_citas": 158,
+      "reprogramadas": 14,
+      "ausentismo_pct": 10.62,
+      "cancelacion_pct": 13.89,
+      "anticipacion_horas": 120.53
+    },
+    {
+      "profesional": "Dr. C1-P01",
+      "servicio": "Consulta Medicina General",
+      "total_citas": 190,
+      "reprogramadas": 10,
+      "ausentismo_pct": 16.9,
+      "cancelacion_pct": 11.67,
+      "anticipacion_horas": 115.93
+    },
+    {
+      "profesional": "Dr. C1-P01",
+      "servicio": "Consulta Ortopedia",
+      "total_citas": 166,
+      "reprogramadas": 10,
+      "ausentismo_pct": 12.3,
+      "cancelacion_pct": 16.67,
+      "anticipacion_horas": 116.53
+    }
+  ],
+  "warmup_ms": {
+    "baseline": [
+      1799.99,
+      688.42
+    ],
+    "optimized": [
+      723.03,
+      516.61
+    ]
+  },
+  "baseline": {
+    "runs": 5,
+    "samples_ms": [
+      510.71,
+      494.96,
+      411.78,
+      369.65,
+      489.21
+    ],
+    "mean_ms": 455.26,
+    "median_ms": 489.21,
+    "min_ms": 369.65,
+    "max_ms": 510.71,
+    "stdev_ms": 61.29,
+    "cv_pct": 13.46
+  },
+  "optimized": {
+    "runs": 5,
+    "samples_ms": [
+      350.01,
+      310.57,
+      274.67,
+      357.23,
+      234.17
+    ],
+    "mean_ms": 305.33,
+    "median_ms": 310.57,
+    "min_ms": 234.17,
+    "max_ms": 357.23,
+    "stdev_ms": 51.77,
+    "cv_pct": 16.96
+  },
+  "comparison": {
+    "speedup_mean_x": 1.49,
+    "speedup_median_x": 1.58,
+    "median_time_reduction_pct": 36.52
+  },
+  "plans": {
+    "baseline_fact_scan": "(1) Scan parquet \nOutput [8]: [id_clinica#201, clinica_sk#206, profesional_sk#207, servicio_sk#208, fecha_atencion_sk#210, estado#215, anticipacion_horas#216, mes_atencion#217]\nBatched: true\nLocation: InMemoryFileIndex [file:/tmp/medicitas_benchmark/fact_cita]\nPushedFilters: [IsNotNull(id_clinica), EqualTo(id_clinica,1), IsNotNull(clinica_sk), IsNotNull(profesional_sk), IsNotNull(servicio_sk), IsNotNull(fecha_atencion_sk)]\nReadSchema: struct<id_clinica:int,clinica_sk:string,profesional_sk:string,servicio_sk:string,fecha_atencion_sk:int,estado:string,anticipacion_horas:double>\n\n(2) Filter",
+    "optimized_fact_scan": "(1) Scan parquet \nOutput [8]: [id_clinica#201, clinica_sk#206, profesional_sk#207, servicio_sk#208, fecha_atencion_sk#210, estado#215, anticipacion_horas#216, mes_atencion#217]\nBatched: true\nLocation: InMemoryFileIndex [file:/tmp/medicitas_benchmark/fact_cita]\nPartitionFilters: [isnotnull(mes_atencion#217), (mes_atencion#217 >= 2026-10), (mes_atencion#217 <= 2026-10)]\nPushedFilters: [IsNotNull(id_clinica), EqualTo(id_clinica,1), IsNotNull(clinica_sk), IsNotNull(profesional_sk), IsNotNull(servicio_sk), IsNotNull(fecha_atencion_sk)]\nReadSchema: struct<id_clinica:int,clinica_sk:string,profesional_sk:string,servicio_sk:string,fecha_atencion_sk:int,estado:string,anticipacion_horas:double>\n",
+    "baseline_has_partition_filter": false,
+    "optimized_has_partition_filter": true
+  }
+}

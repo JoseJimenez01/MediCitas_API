@@ -98,5 +98,6 @@ llamar a la extracción desde el DAG y no conservar el compose eliminado.
 
 - [Extracción y esquemas](EXTRACCION_OLAP.md)
 - [Warehouse, indicadores y recuperación](WAREHOUSE_OLAP.md)
+- [Informe de optimización medida (E2-12)](RENDIMIENTO_OLAP.md)
 - [Decisiones del stack](ANALITICA.md)
 - [Estructura general del repositorio](../README.md#4-estructura-del-repositorio)

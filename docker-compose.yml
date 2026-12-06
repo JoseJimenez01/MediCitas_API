@@ -262,11 +262,12 @@ services:
       SPARK_MASTER_URL: local[2]
       MEDICITAS_CONTROL: /opt/medicitas/control
       MEDICITAS_METRICS_DIR: /opt/medicitas/metrics
-      PYTHONPATH: /opt/medicitas/pipelines
+      PYTHONPATH: /opt/medicitas/pipelines:/opt/medicitas
     volumes:
     - airflow_home:/opt/airflow
     - ./analytics/dags:/opt/airflow/dags
     - ./analytics/pipelines:/opt/medicitas/pipelines:ro
+    - ./analytics/benchmark:/opt/medicitas/benchmark
     - ./analytics/metrics:/opt/medicitas/metrics
     - ./analytics/sql:/opt/medicitas/sql:ro
     - ./analytics/tests:/opt/medicitas/tests:ro
