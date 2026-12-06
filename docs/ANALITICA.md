@@ -35,10 +35,10 @@ Razón de esta combinación:
   no se agregó ODBC/JDBC ni paquetes NuGet.
 
 Driver de Superset: `pyhive==0.7.0`, `thrift==0.20.0`, `pure-sasl==0.6.2` y
-`thrift-sasl==0.4.3`. Cadena de conexión en Superset:
+`thrift-sasl==0.4.3`. Cadena de conexión en Superset (importada automáticamente desde `tablero-superset.zip`):
 
 ```
-hive://hive@spark-thrift-server:10000/default
+hive://hive@spark-thrift-server:10000/medicitas_olap?auth=NONE
 ```
 
 ---
@@ -78,19 +78,12 @@ compartida por `olap-extractor`, Airflow, Spark y el metastore:
 ├── state/                   # watermarks.json y extraction_log.jsonl
 ```
 
-<<<<<<< HEAD
-El DAG `analytics/dags/medicitas_olap.py` lee los lotes con `status="COMPLETE"`,
-dedupica `citas` por `(id_clinica, id_cita)` conservando la mayor `version`, genera el
-modelo dimensional con PySpark y publica las tablas en el catálogo. Las filas
-rechazadas se escriben en `/opt/warehouse/rejects/<batch_id>/` con su motivo y cada
-ejecución se registra en `analytics/metrics/dag_runs.jsonl`. El flujo completo se
-describe en [`OLAP.md`](OLAP.md). El metastore mantiene su catálogo Derby en
-=======
 El DAG unificado `analytics/dags/medicitas_olap.py` encadena extracción, validación,
-transformación PySpark (con cuarentena de rechazos y deduplicación por `version`),
-publicación atómica en el catálogo Hive y verificación de indicadores; el flujo canónico
-se describe en [`OLAP.md`](OLAP.md). El metastore mantiene su catálogo Derby en
->>>>>>> 1f7f86bc2d2a56828b0ae3aed2b8cc3fa4df5258
+transformación PySpark (con deduplicación por `version`, cuarentena de rechazos en
+`/opt/warehouse/rejects/<batch_id>/` con motivo y SCD tipo 2 en `dim_profesional`),
+publicación atómica en el catálogo Hive y verificación de indicadores con registro
+JSONL en `analytics/metrics/dag_runs.jsonl`. El flujo canónico se describe en
+[`OLAP.md`](OLAP.md). El metastore mantiene su catálogo Derby en
 `analytics/metastore/` y las tablas gestionadas de Hive siguen en
 `analytics/warehouse/` (`/opt/warehouse`), montado también en Spark y Airflow.
 
@@ -99,10 +92,11 @@ Airflow en SQLite dentro de `airflow_home`. Ninguno de los tres es la fuente de 
 de Superset: Superset solo consulta Spark SQL por el Thrift Server.
 
 Variables en `.env` / `.env.example` (sin credenciales en el compose):
-`TAG_SPARK`, `TAG_HIVE`, `TAG_SUPERSET`, `TAG_AIRFLOW`, `SUPERSET_SECRET_KEY`,
-`SUPERSET_ADMIN_PASSWORD`, `SUPERSET_PORT`, `SPARK_MASTER_UI_PORT`,
-`SPARK_THRIFT_PORT`, `AIRFLOW_PORT`, `AIRFLOW_ADMIN_USER` y
-`AIRFLOW_ADMIN_PASSWORD`.
+`TAG_SPARK`, `TAG_HIVE`, `TAG_SUPERSET`, `TAG_AIRFLOW`, `OLAP_DB_USER`,
+`OLAP_DB_PASSWORD`, `SUPERSET_SECRET_KEY`, `SUPERSET_ADMIN_PASSWORD`,
+`SUPERSET_CLINIC_PASSWORD`, `SUPERSET_CLINIC_IDS`, `SUPERSET_PORT`,
+`SPARK_MASTER_UI_PORT`, `SPARK_THRIFT_PORT`, `AIRFLOW_PORT`,
+`AIRFLOW_ADMIN_USER`, `AIRFLOW_ADMIN_PASSWORD` y `MEDICITAS_CONTROL`.
 
 ---
 
@@ -141,7 +135,10 @@ trae driver para Spark SQL. `analytics/images/superset/Dockerfile`:
 - instala `pyhive`, `thrift`, `pure-sasl` y `thrift-sasl` (con `--no-deps` para no
   compilar la extensión C de `sasl`, que requiere `g++` y no está en la imagen);
 - copia `superset-entrypoint.sh`, que corre `superset db upgrade`, crea el admin con
-  `ADMIN_PASSWORD` y ejecuta `superset init` antes de arrancar gunicorn.
+  `ADMIN_PASSWORD`, ejecuta `superset init`, importa automáticamente
+  `tablero-superset.zip` y ejecuta `bootstrap_superset.py` (roles mínimos
+  `Clinica_1`..`Clinica_6`, cuentas locales `clinica1`..`clinica6`, reglas RLS
+  `id_clinica = <id>` y `DASHBOARD_RBAC`) antes de arrancar gunicorn.
 
 Alternativa descartada: instalar los pip desde `command:` en el compose (reinstala en
 cada arranque y depende de red).
@@ -157,6 +154,9 @@ así que no puede ejecutar PySpark. `analytics/images/airflow/Dockerfile`:
   Java 17; Spark 3.5.1+ soporta Java 21);
 - instala `apache-airflow-providers-apache-spark==5.3.2` y `pyspark==3.5.10`, mismos
   números que el clúster, para que `spark-submit` y los DAGs hablen con Spark 3.5;
+- define un stage adicional `olap-tests` (con `pytest==8.3.5` y migración SQLite
+  temporal) que permite correr las 159 pruebas OLAP unificadas mediante
+  `docker build --target olap-tests` o `docker compose ... run olap-tests`;
 - copia `airflow-entrypoint.sh`.
 
 El entrypoint es necesario porque Airflow 3 usa **SimpleAuthManager**: el usuario se

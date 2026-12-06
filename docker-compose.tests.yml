@@ -26,3 +26,38 @@ services:
         condition: service_healthy
       auth:
         condition: service_healthy
+
+  olap-tests:
+    build:
+      context: .
+      dockerfile: analytics/images/airflow/Dockerfile
+      target: olap-tests
+      args:
+        AIRFLOW_VERSION: ${TAG_AIRFLOW:-3.4.0}
+    profiles:
+    - tests
+    environment:
+      POSTGRES_HOST: bd
+      POSTGRES_PORT: '5432'
+      POSTGRES_DB: ${POSTGRES_DB:-medicitasdb}
+      OLAP_DB_USER: ${OLAP_DB_USER:-medicitas_olap}
+      OLAP_DB_PASSWORD: ${OLAP_DB_PASSWORD:?}
+      TEST_DB_ADMIN_USER: ${POSTGRES_USER}
+      TEST_DB_ADMIN_PASSWORD: ${POSTGRES_PASSWORD}
+      TEST_API_BASE_URL: http://api:8080
+      TEST_KEYCLOAK_TOKEN_URL: http://auth:8080/realms/medicitas/protocol/openid-connect/token
+      TEST_CLIENT_ID: medicitas-api
+      MED_TEST_PASSWORD: ${MED_TEST_PASSWORD:?}
+      SUPERSET_BASE_URL: http://superset:8088
+      SUPERSET_ADMIN_USER: admin
+      SUPERSET_ADMIN_PASSWORD: ${SUPERSET_ADMIN_PASSWORD:?}
+      SUPERSET_CLINIC_PASSWORD: ${SUPERSET_CLINIC_PASSWORD:?}
+    depends_on:
+      api:
+        condition: service_healthy
+      auth:
+        condition: service_healthy
+      bd:
+        condition: service_healthy
+      superset:
+        condition: service_healthy

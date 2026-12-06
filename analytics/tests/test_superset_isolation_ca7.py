@@ -145,6 +145,9 @@ class SupersetIsolationCA7Tests(unittest.TestCase):
         cls.clinica2 = SupersetClient(SUPERSET_BASE_URL)
         cls.clinica2.login("clinica2", CLINIC_PASSWORD)
 
+        cls.clinica3 = SupersetClient(SUPERSET_BASE_URL)
+        cls.clinica3.login("clinica3", CLINIC_PASSWORD)
+
         # Resolver IDs de dashboard, charts y datasets a través de la API administrativa.
         status, _, ds_body = cls.admin.request("GET", "/api/v1/dataset/")
         assert status == 200, f"Error listando datasets: {status} {ds_body}"
@@ -401,6 +404,103 @@ class SupersetIsolationCA7Tests(unittest.TestCase):
             )
         finally:
             self.admin.request("DELETE", f"/api/v1/dashboard/{private_id}", include_csrf=True)
+
+    def test_aislamiento_tercera_clinica_y_conciliacion_contra_admin(self) -> None:
+        s_adm, _, b_adm = _query_v_citas(self.admin, self.v_citas_id)
+        self.assertEqual(s_adm, 200)
+        by_admin = {int(r["id_clinica"]): int(r["citas"]) for r in b_adm["result"][0]["data"]}
+        self.assertGreaterEqual(len(by_admin), 3)
+
+        for clinic_id, client in ((1, self.clinica1), (2, self.clinica2), (3, self.clinica3)):
+            status, headers, body = _query_v_citas(client, self.v_citas_id)
+            self.assertEqual(status, 200)
+            self.assertEqual(headers.get("cache-control"), "no-store")
+            rows = body["result"][0]["data"]
+            self.assertEqual({int(r["id_clinica"]) for r in rows}, {clinic_id})
+            self.assertEqual(int(rows[0]["citas"]), by_admin[clinic_id])
+
+    def test_valores_filtro_nativo_solo_exponen_clinica_propia(self) -> None:
+        seen_names: set[str] = set()
+        for client in (self.clinica1, self.clinica2, self.clinica3):
+            status, headers, body = _query_v_citas(client, self.v_citas_id, columns=["clinica"])
+            self.assertEqual(status, 200)
+            self.assertEqual(headers.get("cache-control"), "no-store")
+            names = {r["clinica"] for r in body["result"][0]["data"]}
+            self.assertEqual(len(names), 1, f"El filtro nativo no debe exponer otras clínicas: {names}")
+            seen_names.update(names)
+        self.assertEqual(len(seen_names), 3)
+
+    def test_cuenta_clinica_no_puede_eliminar_dashboard_grafico_ni_dataset(self) -> None:
+        first_chart_id = int(self.charts[0]["id"])
+        for method, path, payload in (
+            ("DELETE", f"/api/v1/dashboard/{self.dashboard_id}", None),
+            ("DELETE", f"/api/v1/chart/{first_chart_id}", None),
+            ("DELETE", f"/api/v1/dataset/{self.v_citas_id}", None),
+            ("PUT", f"/api/v1/chart/{first_chart_id}", {"slice_name": "Tampered"}),
+            (
+                "POST",
+                "/api/v1/chart/",
+                {"slice_name": "NoAutorizado", "viz_type": "table", "datasource_id": self.v_citas_id, "datasource_type": "table"},
+            ),
+            (
+                "POST",
+                "/api/v1/database/",
+                {"database_name": "evil", "sqlalchemy_uri": "sqlite://"},
+            ),
+        ):
+            status, _, _ = self.clinica1.request(method, path, payload, include_csrf=True)
+            self.assertEqual(
+                status, 403, f"clinica1 no debe tener permiso para {method} {path} (HTTP {status})"
+            )
+
+    def test_cuatro_indicadores_devuelven_valores_validos_por_clinica(self) -> None:
+        payload = {
+            "datasource": {"id": self.v_citas_id, "type": "table"},
+            "force": False,
+            "queries": [
+                {
+                    "columns": ["id_clinica"],
+                    "metrics": ["citas", "ausentismo_pct", "cancelacion_pct", "anticipacion_media"],
+                    "row_limit": 10,
+                }
+            ],
+            "result_format": "json",
+            "result_type": "full",
+        }
+        for clinic_id, client in ((1, self.clinica1), (2, self.clinica2)):
+            status, headers, body = client.request("POST", "/api/v1/chart/data", payload, include_csrf=True)
+            self.assertEqual(status, 200)
+            self.assertEqual(headers.get("cache-control"), "no-store")
+            data = body["result"][0]["data"]
+            self.assertEqual(len(data), 1)
+            row = data[0]
+            self.assertEqual(int(row["id_clinica"]), clinic_id)
+            self.assertGreater(int(row["citas"]), 0)
+            self.assertTrue(0.0 <= float(row["ausentismo_pct"]) <= 100.0)
+            self.assertTrue(0.0 <= float(row["cancelacion_pct"]) <= 100.0)
+            self.assertGreater(float(row["anticipacion_media"]), 0.0)
+
+    def test_periodo_vacio_en_superset_devuelve_cero_filas_sin_error(self) -> None:
+        status, headers, body = _query_v_citas(
+            self.clinica1,
+            self.v_citas_id,
+            filters=[
+                {"col": "fecha_atencion", "op": ">=", "val": "2030-01-01"},
+                {"col": "fecha_atencion", "op": "<", "val": "2030-02-01"},
+            ],
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(headers.get("cache-control"), "no-store")
+        self.assertEqual(body["result"][0]["data"], [])
+
+    def test_credenciales_invalidas_rechazadas_con_401(self) -> None:
+        client = SupersetClient(SUPERSET_BASE_URL)
+        status, _, _ = client.request(
+            "POST",
+            "/api/v1/security/login",
+            {"username": "clinica1", "password": "wrong-password-123", "provider": "db"},
+        )
+        self.assertEqual(status, 401)
 
 
 if __name__ == "__main__":

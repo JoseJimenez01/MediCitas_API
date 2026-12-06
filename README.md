@@ -268,12 +268,7 @@ La ventana `(from_cambio_seq, cutoff_seq]` con `LOCK TABLE cita IN SHARE MODE` e
 
 ### 3.10. Matriz requisito–prueba–evidencia
 
-E2-1/E2-2/E2-3/E2-10 y CA2/CA4 en [`docs/EXTRACCION_OLAP.md`](docs/EXTRACCION_OLAP.md);
-E2-4/E2-5/E2-6 en [`docs/PRUEBAS.md`](docs/PRUEBAS.md#4-etapa-olap-e2-1-a-e2-10);
-E2-7/E2-8/E2-9 en [`docs/WAREHOUSE_OLAP.md`](docs/WAREHOUSE_OLAP.md#verificación).
-El recorrido completo está en [`scripts/olap-e2e.sh`](scripts/olap-e2e.sh) y la
-trazabilidad general en [`docs/INFORME_PRUEBAS.md`](docs/INFORME_PRUEBAS.md).
-La trazabilidad completa de Etapa 1 (`RF1`–`RF21`, `I1`–`I8`) y Etapa 2 (`E2-1`–`E2-12`, `CA1`–`CA8`, `R7`), junto con el conjunto pequeño de control y los comandos para correr las pruebas, se encuentra en [`docs/INFORME_PRUEBAS.md`](docs/INFORME_PRUEBAS.md). Detalles específicos por etapa en [`docs/EXTRACCION_OLAP.md`](docs/EXTRACCION_OLAP.md) y [`docs/WAREHOUSE_OLAP.md`](docs/WAREHOUSE_OLAP.md#verificación).
+La trazabilidad completa de Etapa 1 (`RF1`–`RF21`, `I1`–`I8`) y Etapa 2 (`E2-1`–`E2-12`, `CA1`–`CA8`, `R7`) —incluyendo las **192 pruebas automatizadas** (`33` Etapa 1 + `159` Etapa 2), el conjunto pequeño de control y los comandos unificados (`./scripts/test.sh` y `medicitas-olap-tests`)— está en [`docs/INFORME_PRUEBAS.md`](docs/INFORME_PRUEBAS.md) y [`docs/PRUEBAS.md`](docs/PRUEBAS.md). Detalles específicos por etapa en [`docs/EXTRACCION_OLAP.md`](docs/EXTRACCION_OLAP.md), [`docs/WAREHOUSE_OLAP.md`](docs/WAREHOUSE_OLAP.md#verificación) y el recorrido operativo en [`scripts/olap-e2e.sh`](scripts/olap-e2e.sh).
 
 ### 3.11. Informe de rendimiento: condiciones, datos, resultados y limitaciones
 
@@ -296,14 +291,17 @@ El experimento reproducible de optimización medida (`E2-12` / `R6`) y su conjun
 │   ├── dags/                  # DAG medicitas_olap (montado en /opt/airflow/dags)
 │   ├── pipelines/             # fases del pipeline OLAP
 │   │   ├── extract/           # extracción incremental (E2-1 a E2-3)
-│   │   ├── transform/         # modelo dimensional
-│   │   ├── load/              # publicación y bloqueos
-│   │   └── cli/               # puntos de entrada
-│   ├── images/                # Dockerfiles de Airflow, Superset y extractor
-│   ├── sql/                   # catálogo Hive e indicadores
-│   ├── superset/              # configuración y dashboard importable
+│   │   ├── validate/          # validación de manifiestos y ventanas (sin Spark)
+│   │   ├── transform/         # modelo dimensional, SCD tipo 2 y cuarentena
+│   │   ├── load/              # publicación atómica y bloqueos
+│   │   └── cli/               # puntos de entrada manuales y recuperación
+│   ├── benchmark/             # generador sintético y benchmark reproducible E2-12
+│   ├── images/                # Dockerfiles de Airflow (target olap-tests), Superset y extractor
+│   ├── sql/                   # catálogo Hive (SCD2) e indicadores (poda por mes_atencion)
+│   ├── superset/              # superset_config.py, bootstrap_superset.py (RLS) y dashboard
 │   ├── thrift/                # gate de publicación + arranque del Thrift Server
-│   ├── tests/                 # pruebas de extracción y pipeline
+│   ├── metrics/               # métricas JSONL de ejecuciones del DAG
+│   ├── tests/                 # 159 pruebas OLAP (unitarias, Spark, control y CA7 Superset)
 │   ├── metastore/             # catálogo Derby embebido (generado, no versionar)
 │   └── warehouse/             # tablas gestionadas de Hive (generado, no versionar)
 ├── keycloak/realm-export.json # realm de Keycloak importado al arrancar
@@ -313,8 +311,11 @@ El experimento reproducible de optimización medida (`E2-12` / `R6`) y su conjun
 │   ├── CONFIGURACION_Y_DESISIONES.md  # entorno, autenticación y decisiones Docker/Compose
 │   ├── DISENO.md               # diseño del modelo, multi-tenancy, RLS, caché e índices
 │   ├── EXTRACCION_OLAP.md      # extracción, selección incremental y lotes recuperables
-│   ├── INFORME_PRUEBAS.md      # trazabilidad de pruebas a RF1..RF21 e I1..I8
-│   ├── PRUEBAS.md              # informe completo de pruebas automatizadas
+│   ├── INFORME_PRUEBAS.md      # trazabilidad completa Etapa 1 + Etapa 2 y conjunto de control
+│   ├── OLAP.md                 # punto de entrada del pipeline analítico
+│   ├── PRUEBAS.md              # informe de pruebas automatizadas (192 pruebas)
+│   ├── RENDIMIENTO_OLAP.md     # informe de optimización medida (E2-12 / R6)
+│   ├── WAREHOUSE_OLAP.md       # modelo dimensional, SCD tipo 2, Superset y recuperación
 │   ├── medicitas.http          # colección de peticiones de la API
 │   └── imgs/                   # diagrama de la base de datos
 ├── README.md
@@ -340,10 +341,9 @@ Se utilizó inteligencia artificial como apoyo puntual para desarrollar y revisa
 - Además se usó en general para revisar y validar algunos códigos y flujo de proceso además de arreglar errores, fallas generales y problemas de código
 
 ### [Franco Rojas](https://github.com/frarojas)
-
-- Etapa 1: Apoyo en la conexión del backend con los procedimientos almacenados de PostgreSQL (`SP_*`), caché en Redis, adaptación de pruebas automatizadas y revisión de documentación Markdown.
-- Etapa 2 (herramientas empleadas: Claude / Gemini mediante CLI agéntico): apoyo en la implementación y revisión del contrato de extracción incremental (`003-olap-extraction.sql`, `analytics/pipelines/extract/`), el módulo SCD tipo 2 en `dim_profesional`, la automatización de Superset con roles restringidos y RLS (`bootstrap_superset.py`), el benchmark reproducible (`analytics/benchmark/`), el conjunto pequeño de control y las pruebas automatizadas (`CA3`–`CA8`).
-- Verificaciones realizadas por el grupo: ejecución real sobre Docker Compose de las 33 pruebas de Etapa 1, 29 pruebas `pytest` de extracción/validación/observabilidad, 22 pruebas `unittest` de PySpark/DAG/SCD2/control/benchmark, 6 pruebas `CA7` contra Superset activo, corridas end-to-end del DAG `medicitas_olap`, consultas Beeline en Spark Thrift Server y validación de reinicio persistente.
+- **Etapa 1:** Apoyo en la conexión del backend con los procedimientos almacenados de PostgreSQL (`SP_*`) y el manejo de la caché en Redis, adaptación puntual de pruebas automatizadas y revisión de formato en documentación Markdown.
+- **Etapa 2:** Apoyo en la revisión y estructuración del extractor incremental (`003-olap-extraction.sql`, `analytics/pipelines/extract/`), el módulo SCD tipo 2 en `dim_profesional`, la automatización de roles y reglas RLS en Apache Superset (`bootstrap_superset.py`), el generador/benchmark reproducible de rendimiento (`analytics/benchmark/`) y la ampliación de pruebas automatizadas.
+- **Verificaciones realizadas:** Revisión manual del código y consultas SQL generadas, ejecución completa sobre Docker Compose de las 192 pruebas automatizadas (Etapa 1 y Etapa 2), corridas reales del DAG `medicitas_olap` desde PostgreSQL hasta Spark Thrift Server (Beeline) y validación de aislamiento multi-clínica y reinicio persistente en Superset.
 
 ### [José Jiménez](https://github.com/JoseJimenez01)
 

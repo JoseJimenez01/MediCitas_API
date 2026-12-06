@@ -47,36 +47,33 @@ Este informe recoge las **33 pruebas automatizadas** del proyecto y lo que verif
 
 ---
 
-## Cobertura OLAP añadida
+## Cobertura OLAP añadida (**192 pruebas automatizadas totales**: 33 Etapa 1 + 159 Etapa 2)
 
-La Etapa 2 incorpora suites en `analytics/tests/` con trazabilidad E2-1 a E2-10 en
-[`docs/PRUEBAS.md`](PRUEBAS.md#4-etapa-olap-e2-1-a-e2-10). Resumen de resultados
-verificados en este entorno:
+La Etapa 2 incorpora suites en `analytics/tests/` con trazabilidad completa `E2-1` a `E2-12`, `CA1` a `CA8` y `R7` (detalle adicional en [`docs/PRUEBAS.md`](PRUEBAS.md#4-etapa-olap-e2-1-a-e2-10) y [`docs/OLAP.md`](OLAP.md#6-pruebas)). Resumen de resultados verificados en este entorno:
 
-- 21 pruebas pytest de validación/observabilidad (imagen del extractor).
-- 8 pruebas Spark locales de rechazos y generación + 5 de E2-4/E2-5 + 6 de DagBag +
-  1 de propagación de fallos (imagen de Airflow).
-- `airflow dags test medicitas_olap` con lote sintético: DagRun `success` y línea
-  JSONL con cantidades, tiempos, indicadores y estado en `analytics/metrics/`.
+- **33 pruebas C# xUnit** de regresión Etapa 1 (`MedicalIntegrationTests` + unitarias).
+- **99 pruebas `pytest`** en `olap-extractor`: extracción OLTP (`4`), validación de manifiestos y ventanas (`21`), observabilidad JSONL (`5`), contratos Arrow/PII, máquina de estado `watermarks.json` y locks (`38`), y seguridad/configuración estática de Superset (`31`).
+- **48 pruebas `unittest`** en `airflow` (PySpark + Airflow DagBag): estructura y fallos del DAG (`6 + 1`), generación/idempotencia (`3`), E2-4/E2-5 (`5`), cuarentena Spark (`4`), SCD Tipo 2 en `dim_profesional` (`8`), benchmark reproducible E2-12 (`2`), conjunto pequeño de control `CA3`–`CA6` (`1`) y reglas granulares de transformación, zonas horarias y particiones (`18`).
+- **12 pruebas de integración `CA7`** contra Apache Superset activo (`test_superset_isolation_ca7.py`).
+- `airflow dags test medicitas_olap` end-to-end con DagRun `success` y línea JSONL de métricas en `analytics/metrics/`.
 
-El detalle de ejecución y evidencia está en [`docs/OLAP.md`](OLAP.md#6-pruebas).
 ## 3. Trazabilidad de Etapa 2 (`E2-1`–`E2-12` y módulo `R7`)
 
 | Req. | Descripción | Pruebas automatizadas y evidencia reproducible | Resultado obtenido |
 |---|---|---|---|
-| **E2-1** | Contrato de extracción con esquema explícito sin PII y mínimo privilegio | `analytics/tests/test_extraction_e2_1_to_3.py::test_e2_1_e2_10_least_privilege_no_pii_and_no_physical_delete`, `test_e2_1_e2_2_lifecycle_changes_and_monotonic_version` (`003-olap-extraction.sql`, `analytics/pipelines/extract/schemas.py`) | 4/4 `PASSED` en `olap-extractor`; rol `app_olap_extractor` solo lee las 4 vistas sin PII y `DELETE ON cita` falla con `42501`. |
+| **E2-1** | Contrato de extracción con esquema explícito sin PII y mínimo privilegio | `analytics/tests/test_extraction_e2_1_to_3.py` (4), `analytics/tests/unit/test_extract_contracts_and_state.py` (16 casos de esquemas Arrow y rechazo PII) | `4/4` + `16/16` `PASSED`: rol `app_olap_extractor` solo lee las 4 vistas sin PII y `DELETE ON cita` falla con `42501`. |
 | **E2-2** | Selección incremental sin huecos, empates y concurrencia | `test_extraction_e2_1_to_3.py::test_e2_2_concurrent_writers_and_timestamp_ties_no_gaps` (`fn_olap_corte_citas` con `LOCK TABLE cita IN SHARE MODE` + `cambio_seq`) | `PASSED`: cero huecos y cero pérdidas ante escritores concurrentes y empates de timestamp. |
-| **E2-3** | Lotes recuperables, escritura atómica y separación `extraction`/`warehouse` | `test_extraction_e2_1_to_3.py::test_e2_3_recoverable_batches_fault_injection_and_state_separation`, `analytics/tests/unit/test_validate.py` (21 casos) | 4/4 + 21/21 `PASSED`: interrupción de escritura deja lote incompleto rechazado; reintento recupera sin pérdida. |
-| **E2-4** | Carga inicial e incremental con corte definido sin recargar particiones intactas | `analytics/tests/unit/test_olap_e2_4_e2_5.py::test_historico_e_incremental_sin_recargar_particion_intacta`, `test_generation.py` | 5/5 + 3/3 `OK`: solo reconstruye la partición afectada (`2026-01`), conservando intactas las demás. |
-| **E2-5** | Transformaciones PySpark sin pandas, zonas horarias, versiones y cuarentena | `test_olap_e2_4_e2_5.py` (`test_fechas_y_zona_horaria_se_normalizan`, `test_version_antigua_no_revierte_estado_mas_reciente`, `test_rechazos_se_conservan_con_motivo_y_metricas`, `test_sin_pandas_en_el_pipeline`), `test_rejects_spark.py` (4 casos) | 5/5 + 4/4 `OK`: sin `pandas`, cuarentena en Parquet con `entidad`/`regla`/`motivo_rechazo` y métricas leídas/válidas/rechazadas/aplicadas. |
-| **E2-6** | DAG de Airflow con 5 tareas, dependencias, reintentos, parámetros y métricas | `analytics/tests/unit/test_dag.py` (4 casos), `test_observability.py` (4 casos `pytest`) + ejecución `airflow dags test medicitas_olap` | 4/4 + 4/4 `OK`; corrida real `state=success` (carga inicial `61,687` citas en `26.5s` e incremental `61,688` citas en `34.0s`). |
-| **E2-7** | Modelo estrella Parquet catalogado en Hive Metastore, particionado por `mes_atencion` | `test_olap_e2_4_e2_5.py`, `test_control_dataset_ca3_to_ca6.py` + consultas Beeline en sesión nueva sobre `medicitas_olap.*` | `OK`: tablas y vistas consultables por nombre tras reiniciar; `PartitionFilters` verificado en `EXPLAIN FORMATTED`. |
-| **E2-8** | Actualizaciones idempotentes, reprogramación, zona de staging y recuperación de publicación | `test_control_dataset_ca3_to_ca6.py` (`fail_after=1`, bloqueo `publishing.json`, `--recover`, repetición idempotente `ya_aplicado`), `test_validate.py` | `OK`: publicación interrumpida bloquea consultas hasta recuperar; repetición de lote aplica 0 cambios y conserva todas las citas. |
-| **E2-9** | Cuatro indicadores en Spark SQL y dashboard Superset con última carga y sin caché obsoleta | `test_control_dataset_ca3_to_ca6.py` (`EXPECTED_INDICATORS` incluyendo periodo vacío y denominadores nulos), `analytics/sql/indicadores.sql`, `test_superset_isolation_ca7.py` | `OK`: 4 indicadores conciliados al 100 %; los 5 gráficos en Superset responden `200 OK` con `Cache-Control: no-store`. |
-| **E2-10** | Privacidad (sin PII) y aislamiento multi-clínica en Superset (roles mínimos, RLS, RBAC) | `test_extraction_e2_1_to_3.py` + `analytics/tests/test_superset_isolation_ca7.py` (6 pruebas contra Superset vivo) | 6/6 `OK`: `clinica1`/`clinica2` solo ven su `id_clinica`, manipulación de parámetros/SQL no filtra datos, SQL Lab y edición devuelven `403`, dashboards ajenos bloqueados (`403`/`404`). |
+| **E2-3** | Lotes recuperables, escritura atómica y separación `extraction`/`warehouse` | `test_extraction_e2_1_to_3.py` (4), `test_validate.py` (21), `test_extract_contracts_and_state.py` (22 casos de estado, corrupción, manifiesto incompleto y locks) | `PASSED`: interrupción de escritura deja lote rechazado; reintento recupera sin pérdida y separa `extraction`/`warehouse`. |
+| **E2-4** | Carga inicial e incremental con corte definido sin recargar particiones intactas | `test_olap_e2_4_e2_5.py` (5), `test_generation.py` (3), `test_transform_rules_spark.py` (traslado de mes `2026-01 → 2026-02` sin tocar `2026-03`) | `OK`: reconstruye únicamente las particiones afectadas, conservando intactas las demás. |
+| **E2-5** | Transformaciones PySpark sin pandas, zonas horarias, versiones y cuarentena | `test_olap_e2_4_e2_5.py` (5), `test_rejects_spark.py` (4), `test_transform_rules_spark.py` (18 casos: zonas horarias CR/PA, cruce fin de mes, cada regla `cita_invalida`, todas las FKs y versiones desordenadas) | `OK`: sin `pandas`, cuarentena en Parquet con `entidad`/`regla`/`motivo_rechazo` y métricas consistentes. |
+| **E2-6** | DAG de Airflow con 5 tareas, dependencias, reintentos, parámetros y métricas | `test_dag.py` (6), `test_dag_failure.py` (1), `test_observability.py` (5 `pytest`) + ejecución `airflow dags test medicitas_olap` | `OK`: `state=success` en carga inicial (`61,687` citas) e incremental (`61,688` citas), y propagación de fallos verificada. |
+| **E2-7** | Modelo estrella Parquet catalogado en Hive Metastore, particionado por `mes_atencion` | `test_olap_e2_4_e2_5.py`, `test_control_dataset_ca3_to_ca6.py`, `test_transform_rules_spark.py` + consultas Beeline en sesión nueva sobre `medicitas_olap.*` | `OK`: tablas y vistas consultables por nombre tras reiniciar; `PartitionFilters` verificado en `EXPLAIN FORMATTED`. |
+| **E2-8** | Actualizaciones idempotentes, reprogramación, zona de staging y recuperación de publicación | `test_control_dataset_ca3_to_ca6.py` (`fail_after=1`, bloqueo `publishing.json`, `--recover`, repetición `ya_aplicado`), `test_extract_contracts_and_state.py` (locks `LOCK_EX`/`LOCK_SH`), `test_transform_rules_spark.py` (reprogramación inter-lote) | `OK`: publicación interrumpida bloquea consultas hasta recuperar; repetición aplica 0 cambios y conserva todas las citas. |
+| **E2-9** | Cuatro indicadores en Spark SQL y dashboard Superset con última carga y sin caché obsoleta | `test_control_dataset_ca3_to_ca6.py` (`EXPECTED_INDICATORS` incluyendo periodo vacío y denominadores nulos), `analytics/sql/indicadores.sql`, `test_superset_isolation_ca7.py` (12) | `OK`: 4 indicadores conciliados al 100 %; los 5 gráficos en Superset responden `200 OK` con `Cache-Control: no-store`. |
+| **E2-10** | Privacidad (sin PII) y aislamiento multi-clínica en Superset (roles mínimos, RLS, RBAC) | `test_extraction_e2_1_to_3.py` (4), `test_superset_security_unit.py` (31 auditorías de roles/config/zip) + `test_superset_isolation_ca7.py` (12 contra Superset vivo) | `OK`: `clinica1`/`clinica2`/`clinica3` conciliadas con `admin`, filtros nativos aislados, manipulación bloqueada, `403` en SQL Lab y edición/`DELETE`, dashboards ajenos bloqueados (`403`/`404`). |
 | **E2-11** | Ejecución local automatizada (`docker compose up -d --build`) y persistencia tras reinicio | `analytics/images/superset/entrypoint.sh` + `analytics/superset/bootstrap_superset.py` + prueba de reinicio `docker compose restart superset` + `CA7` | `OK`: los 10 servicios alcanzan `Healthy`; dashboard, roles y RLS se aprovisionan solos y sobreviven al reinicio. |
-| **E2-12** | Optimización medida reproducible (≥3 corridas, equivalencia, plan `EXPLAIN`) | `analytics/benchmark/generate_dataset.py`, `run_benchmark.py`, `results_e2_12.json`, [`docs/RENDIMIENTO_OLAP.md`](RENDIMIENTO_OLAP.md), `analytics/tests/unit/test_benchmark_e2_12.py` (2 casos) | 2/2 `OK`: sobre `600,000` citas (semilla `20261205`, 5 corridas alternadas), mediana `489.21 ms → 310.57 ms` (**1.58×**, `-36.52 %`) con equivalencia exacta. |
-| **R7** | Módulo SCD tipo 2 en `dim_profesional` (grupos de tres) | `analytics/tests/unit/test_scd2_profesional.py` (3 casos), `test_control_dataset_ca3_to_ca6.py` + recorrido real PostgreSQL → DAG → Beeline | 3/3 `OK` + Beeline real (`P:1:1:v1` Medicina General `1,258` citas, `P:1:1:v2` Cardiologia `1` cita, intervalos contiguos sin solape). |
+| **E2-12** | Optimización medida reproducible (≥3 corridas, equivalencia, plan `EXPLAIN`) | `analytics/benchmark/generate_dataset.py`, `run_benchmark.py`, `results_e2_12.json`, [`docs/RENDIMIENTO_OLAP.md`](RENDIMIENTO_OLAP.md), `test_benchmark_e2_12.py` (2) | `2/2 OK`: sobre `600,000` citas (semilla `20261205`, 5 corridas alternadas), mediana `489.21 ms → 310.57 ms` (**1.58×**, `-36.52 %`) con equivalencia exacta. |
+| **R7** | Módulo SCD tipo 2 en `dim_profesional` (grupos de tres) | `analytics/tests/unit/test_scd2_profesional.py` (8 casos: especialidad, nombre, activo, frontera `[desde, hasta)`, clock skew, retorno `A→B→A`, profesional ausente y 7 invariantes de rechazo), `test_control_dataset_ca3_to_ca6.py` + Beeline real | `8/8 OK` + Beeline real (`P:1:1:v1` Medicina General `1,258` citas, `P:1:1:v2` Cardiologia `1` cita, intervalos contiguos sin solape). |
 
 ---
 
@@ -90,7 +87,7 @@ El detalle de ejecución y evidencia está en [`docs/OLAP.md`](OLAP.md#6-pruebas
 | **CA4. Recuperación** | `test_extraction_e2_1_to_3.py::test_e2_3_recoverable_batches_fault_injection_and_state_separation` (interrupción en escritura + concurrencia) y `test_control_dataset_ca3_to_ca6.py` (`fail_after=1`, permanencia de `publishing.json`, recuperación con `batch=None` sin perder citas ajenas). | Verificado (`OK`) |
 | **CA5. Calidad y orden** | `test_control_dataset_ca3_to_ca6.py`, `test_olap_e2_4_e2_5.py` y `test_rejects_spark.py` (cuarentena Parquet con motivo y no reversión ante versión antigua `v1` tras `v2`). | Verificado (`OK`) |
 | **CA6. Conciliación** | `test_control_dataset_ca3_to_ca6.py` concilia los 4 indicadores, periodo vacío (`2026-12`) y denominadores nulos contra los valores manuales de `EXPECTED_INDICATORS`; `test_superset_isolation_ca7.py` valida los 5 gráficos en Superset con `Cache-Control: no-store`. | Verificado (`OK`) |
-| **CA7. Aislamiento** | `analytics/tests/test_superset_isolation_ca7.py` (cuentas restringidas `clinica1`/`clinica2`, manipulación de parámetros y `extras.where`, no-caché entre clínicas, bloqueo `403` en SQL Lab/edición, aislamiento de dashboard ajeno). | Verificado (`6/6`) |
+| **CA7. Aislamiento** | `analytics/tests/test_superset_isolation_ca7.py` (12 pruebas con `clinica1`/`clinica2`/`clinica3`, filtros nativos, manipulación de parámetros y `extras.where`, no-caché, bloqueo `403` en SQL Lab/edición/`DELETE`, aislamiento de dashboard ajeno) y `test_superset_security_unit.py` (31). | Verificado (`12/12` + `31/31`) |
 | **CA8. Regresión y medición** | Suite completa Etapa 1 (`33/33` xUnit C#: concurrencia GiST, autenticación JWT y aislamiento RLS) + `test_benchmark_e2_12.py` (`2/2`) y `docs/RENDIMIENTO_OLAP.md`. | Verificado (`33/33` + `2/2`) |
 
 ---
@@ -113,27 +110,26 @@ Definido de forma reproducible en `analytics/tests/unit/control_dataset.py` y ve
 
 ## 6. Comandos reproducibles para ejecutar todas las pruebas
 
+### Ejecución unificada (192 pruebas: 33 Etapa 1 + 159 Etapa 2)
+
+```bash
+# Todo el proyecto en un solo comando (levanta el stack, asegura carga inicial y corre 33 + 159 pruebas):
+./scripts/test.sh
+# En Windows PowerShell:
+powershell -File scripts/test.ps1
+
+# O construyendo y ejecutando las dos imágenes autocontenidas directamente con --network host:
+docker build --target tests -t medicitas-tests . && docker run --rm --network host medicitas-tests
+docker build -f analytics/images/airflow/Dockerfile --target olap-tests -t medicitas-olap-tests . \
+  && docker run --rm --network host medicitas-olap-tests
+```
+
+### Ejecución modular por suite
+
 ```bash
 # 1) Regresión Etapa 1 (33 pruebas C# xUnit: concurrencia, auth, RLS)
 docker compose -f docker-compose.yml -f docker-compose.tests.yml --profile tests run --build --rm tests
 
-# 2) Extracción OLAP + validación de manifiestos/ventanas + observabilidad (4 + 21 + 4 = 29 pytest)
-docker compose --profile olap run --rm --entrypoint pytest olap-extractor -v \
-  /app/tests/test_extraction_e2_1_to_3.py \
-  /app/tests/unit/test_validate.py \
-  /app/tests/unit/test_observability.py
-
-# 3) Suite PySpark/DAG/SCD2/Control/Benchmark en Airflow (22 pruebas unittest)
-docker compose exec -T -w /opt/medicitas/tests/unit airflow \
-  python -W ignore::ResourceWarning -m unittest -v \
-  test_dag test_generation test_olap_e2_4_e2_5 \
-  test_rejects_spark test_scd2_profesional test_benchmark_e2_12 \
-  test_control_dataset_ca3_to_ca6
-
-# 4) Aislamiento, RLS, RBAC y no-caché en Apache Superset (6 pruebas CA7)
-docker compose exec -T \
-  -e SUPERSET_BASE_URL=http://superset:8088 \
-  -e SUPERSET_ADMIN_PASSWORD=admin \
-  -e SUPERSET_CLINIC_PASSWORD=MediCitasOlap123! \
-  airflow python /opt/medicitas/tests/test_superset_isolation_ca7.py -v
+# 2) Suite OLAP completa en un único pytest (159 pruebas: extracción, validación, Spark, DAG, SCD2, control, benchmark y CA7 Superset)
+docker compose -f docker-compose.yml -f docker-compose.tests.yml --profile tests run --build --rm olap-tests
 ```

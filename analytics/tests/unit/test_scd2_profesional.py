@@ -456,6 +456,182 @@ class Scd2ProfesionalTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate_scd2_profesional(zero_width)
 
+    def test_validate_scd2_rechaza_cero_actuales_version_cero_y_sk_duplicado(self) -> None:
+        begin = datetime.strptime(SCD2_BEGIN_OF_TIME, "%Y-%m-%d %H:%M:%S").replace(
+            tzinfo=timezone.utc
+        )
+        end = datetime.strptime(SCD2_END_OF_TIME, "%Y-%m-%d %H:%M:%S").replace(
+            tzinfo=timezone.utc
+        )
+
+        # Cero versiones actuales.
+        no_active = self.spark.createDataFrame(
+            [("P:1:1:v1", 1, 1, "Dra. Uno", 1, "General", True, ts(1), 1, begin, ts(10), False)],
+            DIM_PROF_SCHEMA,
+        )
+        with self.assertRaises(ValueError):
+            validate_scd2_profesional(no_active)
+
+        # version_dim < 1.
+        bad_ver = self.spark.createDataFrame(
+            [("P:1:1:v0", 1, 1, "Dra. Uno", 1, "General", True, ts(1), 0, begin, end, True)],
+            DIM_PROF_SCHEMA,
+        )
+        with self.assertRaises(ValueError):
+            validate_scd2_profesional(bad_ver)
+
+        # Fila cerrada con vigente_hasta igual al centinela de fin abierto.
+        closed_with_end = self.spark.createDataFrame(
+            [
+                ("P:1:1:v1", 1, 1, "Dra. Uno", 1, "General", True, ts(1), 1, begin, end, False),
+                ("P:1:1:v2", 1, 1, "Dra. Uno", 2, "Cardio", True, ts(10), 2, ts(10), end, True),
+            ],
+            DIM_PROF_SCHEMA,
+        )
+        with self.assertRaises(ValueError):
+            validate_scd2_profesional(closed_with_end)
+
+        # profesional_sk duplicado.
+        dup_sk = self.spark.createDataFrame(
+            [
+                ("P:1:1:v1", 1, 1, "Dra. Uno", 1, "General", True, ts(1), 1, begin, ts(10), False),
+                ("P:1:1:v1", 1, 1, "Dra. Uno", 2, "Cardio", True, ts(10), 2, ts(10), end, True),
+            ],
+            DIM_PROF_SCHEMA,
+        )
+        with self.assertRaises(ValueError):
+            validate_scd2_profesional(dup_sk)
+
+    def test_frontera_exacta_intervalo_semiabierto_asocia_v2_y_un_segundo_antes_v1(self) -> None:
+        base, control, warehouse = self._base("scd2_frontera_exacta")
+        state_path = write_state(base, extraction_seq=30)
+        initialize_locks(control)
+
+        self._load_initial(
+            base, warehouse, control, state_path, "fe_init",
+            [cita(1, cambio_seq=1, dia=5, creada_utc=ts(2, 10))],
+            [_prof(1, id_especialidad=1, especialidad="General", actualizado=ts(1))],
+            upper=10,
+        )
+        cambio_ts = datetime(2026, 1, 10, 12, 0, 0, tzinfo=timezone.utc)
+        antes_1s = datetime(2026, 1, 10, 11, 59, 59, tzinfo=timezone.utc)
+        self._load_incremental(
+            base, warehouse, control, state_path, "fe_inc",
+            [
+                cita(2, cambio_seq=11, dia=12, creada_utc=antes_1s),
+                cita(3, cambio_seq=12, dia=12, creada_utc=cambio_ts),
+            ],
+            [_prof(1, id_especialidad=2, especialidad="Cardiologia", actualizado=cambio_ts)],
+            lower=10, upper=20, total=3,
+        )
+        by_cita = {
+            r["id_cita"]: r["profesional_sk"]
+            for r in self.spark.table("medicitas_olap.fact_cita").collect()
+        }
+        self.assertEqual(by_cita, {1: "P:1:1:v1", 2: "P:1:1:v1", 3: "P:1:1:v2"})
+
+    def test_cambio_nombre_y_desactivacion_crean_versiones_scd2(self) -> None:
+        base, control, warehouse = self._base("scd2_nombre_y_activo")
+        state_path = write_state(base, extraction_seq=40)
+        initialize_locks(control)
+
+        self._load_initial(
+            base, warehouse, control, state_path, "na_init",
+            [cita(1, cambio_seq=1, dia=5, creada_utc=ts(2, 10))],
+            [_prof(1, nombre="Dra. Uno", activo=True, actualizado=ts(1))],
+            upper=10,
+        )
+        self._load_incremental(
+            base, warehouse, control, state_path, "na_nombre",
+            [cita(2, cambio_seq=11, dia=12, creada_utc=ts(11, 10))],
+            [_prof(1, nombre="Dra. Uno Casada", activo=True, actualizado=ts(10, 0))],
+            lower=10, upper=20, total=2,
+        )
+        self._load_incremental(
+            base, warehouse, control, state_path, "na_inactivo",
+            [],
+            [_prof(1, nombre="Dra. Uno Casada", activo=False, actualizado=ts(15, 0))],
+            lower=20, upper=30, total=2,
+        )
+        versions = (
+            self.spark.table("medicitas_olap.dim_profesional")
+            .orderBy("version_dim")
+            .collect()
+        )
+        self.assertEqual(
+            [(r["profesional_sk"], r["profesional"], r["activo"], r["es_actual"]) for r in versions],
+            [
+                ("P:1:1:v1", "Dra. Uno", True, False),
+                ("P:1:1:v2", "Dra. Uno Casada", True, False),
+                ("P:1:1:v3", "Dra. Uno Casada", False, True),
+            ],
+        )
+
+    def test_cambio_con_clock_skew_evita_solape_con_ajuste_de_microsegundo(self) -> None:
+        base, control, warehouse = self._base("scd2_clock_skew")
+        state_path = write_state(base, extraction_seq=40)
+        initialize_locks(control)
+
+        self._load_initial(
+            base, warehouse, control, state_path, "cs_init",
+            [cita(1, cambio_seq=1, dia=5, creada_utc=ts(2, 10))],
+            [_prof(1, id_especialidad=1, especialidad="General", actualizado=ts(10, 0))],
+            upper=10,
+        )
+        self._load_incremental(
+            base, warehouse, control, state_path, "cs_c1",
+            [],
+            [_prof(1, id_especialidad=2, especialidad="Cardiologia", actualizado=ts(10, 0))],
+            lower=10, upper=20, total=1,
+        )
+        # Segundo cambio reportando timestamp <= vigente_desde de v2 (skew de reloj)
+        self._load_incremental(
+            base, warehouse, control, state_path, "cs_c2_skew",
+            [],
+            [_prof(1, id_especialidad=3, especialidad="Pediatria", actualizado=ts(9, 0))],
+            lower=20, upper=30, total=1,
+        )
+        versions = (
+            self.spark.table("medicitas_olap.dim_profesional")
+            .orderBy("version_dim")
+            .collect()
+        )
+        self.assertEqual(len(versions), 3)
+        self.assertLess(versions[1]["vigente_desde"], versions[1]["vigente_hasta"])
+        self.assertEqual(versions[1]["vigente_hasta"], versions[2]["vigente_desde"])
+        self.assertTrue(versions[2]["es_actual"])
+
+    def test_profesional_ausente_en_lote_entrante_conserva_version_previa(self) -> None:
+        base, control, warehouse = self._base("scd2_prof_ausente")
+        state_path = write_state(base, extraction_seq=30)
+        initialize_locks(control)
+
+        self._load_initial(
+            base, warehouse, control, state_path, "pa_init",
+            [
+                cita(1, cambio_seq=1, dia=5, id_profesional=1, creada_utc=ts(2, 10)),
+                cita(2, cambio_seq=2, dia=5, id_profesional=2, creada_utc=ts(2, 11)),
+            ],
+            [
+                _prof(1, nombre="Dra. Uno", actualizado=ts(1)),
+                _prof(2, nombre="Dr. Dos", id_especialidad=2, especialidad="Pediatria", actualizado=ts(1)),
+            ],
+            upper=10,
+        )
+        # Lote incremental donde solo aparece el profesional 1; el 2 debe seguir intacto.
+        self._load_incremental(
+            base, warehouse, control, state_path, "pa_inc",
+            [],
+            [_prof(1, nombre="Dra. Uno", id_especialidad=3, especialidad="Cardiologia", actualizado=ts(10, 0))],
+            lower=10, upper=20, total=2,
+        )
+        dim = self.spark.table("medicitas_olap.dim_profesional")
+        prof2 = dim.where("id_profesional = 2").collect()
+        self.assertEqual(len(prof2), 1)
+        self.assertEqual(prof2[0]["profesional_sk"], "P:1:2:v1")
+        self.assertTrue(prof2[0]["es_actual"])
+        self.assertEqual(self.spark.table("medicitas_olap.v_citas").count(), 2)
+
 
 if __name__ == "__main__":
     unittest.main()
