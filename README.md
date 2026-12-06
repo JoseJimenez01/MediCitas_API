@@ -334,11 +334,10 @@ Se utilizó inteligencia artificial como apoyo puntual para desarrollar y revisa
 
 ### [Josimar Araya](https://github.com/JosimarAS)
 
-- k6 – Pruebas de integración: Para facilitar la estructuración y revisión de los scripts de pruebas automatizadas sobre los endpoints ya definidos por el proyecto
-- k6 – Autenticación y persistencia: Apoyo en validación de escenarios con tokens de Keycloak, respuestas 401/403 y comprobaciones de persistencia desde las pruebas
-- Kubernetes – Manifiestos: Parcialmente para generar y revisar general de los Deployments, Services, PVC, ConfigMap, Secret y probes necesarios para desplegar el sistema
-- Kustomize y kind: Se utilizó para estructurar base/ y overlays/, configurar el clúster local con kind y revisar los comandos de despliegue
-- Además se usó en general para revisar y validar algunos códigos y flujo de proceso además de arreglar errores, fallas generales y problemas de código
+- Revisión del código: La usé como apoyo para comparar lo que ya se había implementado con el enunciado e identificar qué requisitos faltaba cubrir o comprobar
+- Validación del funcionamiento: Para revisar el flujo general y plantear y ejecutar pruebas puntuales, como repetir una carga o comprobar la recuperación después de una interrupción
+- Corrección de errores: Para analizar fallas y generar ajustes puntuales, como corregir los filtros que agrupaban registros con el mismo nombre y mostrar la hora registrada de la última carga
+- Integración con el repositorio: Principalmente para revisar la compatibilidad con los cambios de mis compañeros de forma más rápida, ajustar el código al formato del proyecto y subirlo sin romper nada
 
 ### [Franco Rojas](https://github.com/frarojas)
 - **Etapa 1:** Apoyo en la conexión del backend con los procedimientos almacenados de PostgreSQL (`SP_*`) y el manejo de la caché en Redis, adaptación puntual de pruebas automatizadas y revisión de formato en documentación Markdown.
