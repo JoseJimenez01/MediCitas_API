@@ -9,5 +9,9 @@ superset fab create-admin \
   --email admin@medicitas.local \
   --password "${ADMIN_PASSWORD:?}" || true
 superset init
+superset import-dashboards \
+  -p /opt/medicitas/superset/dashboards/tablero-superset.zip \
+  -u admin
+python /opt/medicitas/superset/bootstrap_superset.py
 
 exec "$@"

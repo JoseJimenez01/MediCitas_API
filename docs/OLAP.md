@@ -66,7 +66,7 @@ El DAG `analytics/dags/medicitas_olap.py` encadena todas las fases (con `max_act
 | Transformación dimensional y SCD tipo 2 (`dim_profesional`) | Implementada | `analytics/pipelines/transform/model.py` |
 | Publicación atómica y recuperación | Implementada | `analytics/pipelines/load/publish.py`, `load/publication.py` |
 | Orquestación extract → validate → transform → publish → verify | Implementada | `analytics/dags/medicitas_olap.py` |
-| Dashboard y fórmulas | Implementados | `analytics/superset/dashboards/`, `analytics/sql/indicadores.sql` |
+| Dashboard, fórmulas, roles por clínica y RLS automatizados | Implementados | `analytics/superset/dashboards/`, `analytics/superset/bootstrap_superset.py`, `analytics/sql/indicadores.sql` |
 
 ## 5. Comandos
 
@@ -79,9 +79,12 @@ docker compose --profile olap run --build --rm olap-extractor --mode initial --b
 docker compose --profile olap run --rm warehouse --batch historico-01
 docker compose --profile olap run --rm warehouse --recover
 
-# Dashboard y consultas de indicadores
-docker compose exec -T superset superset import-dashboards \
-  -p /opt/medicitas/superset/dashboards/tablero-superset.zip -u admin
+# Verificación de aislamiento en Superset (CA7) y consultas de indicadores
+docker compose exec -T \
+  -e SUPERSET_BASE_URL=http://superset:8088 \
+  -e SUPERSET_ADMIN_PASSWORD=admin \
+  -e SUPERSET_CLINIC_PASSWORD=MediCitasOlap123! \
+  airflow python /opt/medicitas/tests/test_superset_isolation_ca7.py -v
 docker compose exec -T spark-thrift-server /opt/spark/bin/beeline \
   -u jdbc:hive2://localhost:10000/medicitas_olap -n hive \
   --hivevar clinica=1 --hivevar desde=2026-10-01 --hivevar hasta=2026-11-01 \

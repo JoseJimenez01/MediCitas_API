@@ -216,6 +216,8 @@ services:
       SUPERSET_SECRET_KEY: ${SUPERSET_SECRET_KEY:?}
       SUPERSET__SQLALCHEMY_DATABASE_URI: sqlite:////app/superset_home/superset.db
       ADMIN_PASSWORD: ${SUPERSET_ADMIN_PASSWORD:?}
+      SUPERSET_CLINIC_PASSWORD: ${SUPERSET_CLINIC_PASSWORD:?}
+      SUPERSET_CLINIC_IDS: ${SUPERSET_CLINIC_IDS:-1,2,3,4,5,6}
       SUPERSET_CONFIG_PATH: /opt/medicitas/superset/superset_config.py
       MEDICITAS_CONTROL: /opt/medicitas/control
     volumes:

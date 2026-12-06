@@ -8,7 +8,13 @@ Aplica los archivos en la raíz de MediCitas. Si falta `.env`, créalo a partir 
 docker compose up -d --build
 docker compose --profile olap run --build --rm olap-extractor --mode initial --batch-id historico-01
 docker compose --profile olap run --rm warehouse --batch historico-01
+```
+
+La inicialización de Superset —incluyendo migraciones, usuario evaluador `admin`, importación del dashboard `tablero-superset.zip`, cuentas/roles restringidos por clínica (`clinica1`..`clinica6`) y reglas RLS— se ejecuta automáticamente al arrancar el contenedor `superset` mediante `analytics/images/superset/entrypoint.sh` y `analytics/superset/bootstrap_superset.py`. Si necesitas re-importar manualmente tras editar el zip:
+
+```sh
 docker compose exec -T superset superset import-dashboards -p /opt/medicitas/superset/dashboards/tablero-superset.zip -u admin
+docker compose exec -T superset python /opt/medicitas/superset/bootstrap_superset.py
 ```
 
 Si ya existe un histórico crudo completo, omite la extracción e indica su ID al publicador. Aplica un incremento después de modificar citas sintéticas.
@@ -62,9 +68,24 @@ Para conservar la especialidad histórica de cada profesional sin alterar hechos
 docker compose --profile olap run --rm warehouse --recover
 ```
 
-## Consultas y dashboard
+## Consultas, dashboard y aislamiento (E2-9 y E2-10)
 
-Usa el [dashboard](http://localhost:8088/superset/dashboard/medicitas-olap/) con el usuario evaluador. Filtra por clínica y periodo de atención. Aplica los desgloses por profesional o servicio según el gráfico. La última carga muestra el ID y la hora UTC de publicación. La caché de datos y los resultados asíncronos de Superset están deshabilitados. Las reglas de acceso por clínica corresponden a E2-10.
+Usa el [dashboard](http://localhost:8088/superset/dashboard/medicitas-olap/) con el usuario evaluador `admin` (contraseña `SUPERSET_ADMIN_PASSWORD`) o con las cuentas restringidas por clínica `clinica1`..`clinica6` (contraseña `SUPERSET_CLINIC_PASSWORD`). Filtra por clínica y periodo de atención. Aplica los desgloses por profesional o servicio según el gráfico. La última carga muestra el ID y la hora UTC de publicación. La caché de datos (`DATA_CACHE_CONFIG`), la caché general (`CACHE_CONFIG`) y los resultados asíncronos están deshabilitados (`NullCache` + encabezado `Cache-Control: no-store`).
+
+### Política de aislamiento en Superset (E2-10 / CA7)
+
+- **Roles de mínimo privilegio por clínica (`Clinica_1`..`Clinica_6`)**: cada cuenta `clinica<id>` tiene asignado exclusivamente el rol `Clinica_<id>`. El rol concede lectura del dashboard `medicitas-olap`, de sus gráficos y `datasource_access` únicamente sobre `v_citas` y `v_ultima_carga`. Excluye explícitamente SQL Lab, acceso a nivel de base de datos/tablas base (`fact_cita`, `dim_*`) y cualquier permiso de escritura sobre datasets, reglas RLS, conexiones, gráficos o dashboards.
+- **Seguridad por filas (RLS)**: las reglas `rls_clinica_<id>` (`filter_type = Regular`, cláusula `id_clinica = <id>`) se aplican automáticamente sobre todos los datasets expuestos que contienen la columna `id_clinica` (`v_citas`). `v_ultima_carga` contiene únicamente la marca global de frescura del warehouse (`lote`, `actualizado_utc`), sin datos de clínicas ni pacientes.
+- **Aislamiento de dashboards (`DASHBOARD_RBAC = True`)**: el acceso a cada dashboard se gobierna por roles explícitos; una cuenta de clínica no puede consultar dashboards restringidos a otra clínica ni al administrador.
+- **Verificación automatizada (`CA7`)**: `analytics/tests/test_superset_isolation_ca7.py` valida el aprovisionamiento automático, el aislamiento de gráficos y datasets, los intentos de manipulación de filtros y cláusulas `WHERE`, la ausencia de fugas por caché entre clínicas, el rechazo (`403`) en SQL Lab y edición de objetos, y el bloqueo de dashboards ajenos:
+
+```sh
+docker compose exec -T \
+  -e SUPERSET_BASE_URL=http://superset:8088 \
+  -e SUPERSET_ADMIN_PASSWORD=admin \
+  -e SUPERSET_CLINIC_PASSWORD=MediCitasOlap123! \
+  airflow python /opt/medicitas/tests/test_superset_isolation_ca7.py -v
+```
 
 | Indicador | Fórmula |
 |---|---|

@@ -7,9 +7,13 @@ from flask import Flask, Response, jsonify, request
 
 SECRET_KEY = os.environ["SUPERSET_SECRET_KEY"]
 SQLALCHEMY_DATABASE_URI = os.environ["SUPERSET__SQLALCHEMY_DATABASE_URI"]
+CACHE_CONFIG = {"CACHE_TYPE": "NullCache"}
 DATA_CACHE_CONFIG = {"CACHE_TYPE": "NullCache"}
 RESULTS_BACKEND = None
-FEATURE_FLAGS = {"GLOBAL_ASYNC_QUERIES": False}
+FEATURE_FLAGS = {
+    "GLOBAL_ASYNC_QUERIES": False,
+    "DASHBOARD_RBAC": True,
+}
 CONTROL = Path(os.environ.get("MEDICITAS_CONTROL", "/opt/medicitas/control"))
 
 
@@ -17,6 +21,7 @@ def is_data_request() -> bool:
     path = request.path.rstrip("/")
     return (
         (path.startswith("/api/v1/chart/") and "/data" in path)
+        or path.startswith("/api/v1/datasource/")
         or path in {"/superset/explore_json", "/superset/sqllab", "/superset/results"}
         or path.startswith("/api/v1/sqllab/")
     )
