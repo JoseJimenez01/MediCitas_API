@@ -33,9 +33,13 @@ ordenan el arranque.
 ```
 
 **Puertos publicados al host:** API en `http://localhost:8080`, Keycloak en
-`http://localhost:8081`, PostgreSQL en `localhost:5432`.
+`http://localhost:8081`, PostgreSQL en `localhost:5432`, Spark Master UI en
+`http://localhost:8082`, Airflow en `http://localhost:8085`, Apache Superset en
+`http://localhost:8088` y Spark Thrift Server en `localhost:10000`.
 
-Documentación complementaria: [`docs/COMANDOS.md`](docs/COMANDOS.md) (comandos), [`docs/INFORME_PRUEBAS.md`](docs/INFORME_PRUEBAS.md) (informe de pruebas), [`docs/CONFIGURACION_Y_DESISIONES.md`](docs/CONFIGURACION_Y_DESISIONES.md) (configuración y decisiones), [`docs/DISENO.md`](docs/DISENO.md) (diseño de la base de datos), [`docs/ANALITICA.md`](docs/ANALITICA.md), [`docs/OLAP.md`](docs/OLAP.md), [`docs/EXTRACCION_OLAP.md`](docs/EXTRACCION_OLAP.md) y [`docs/WAREHOUSE_OLAP.md`](docs/WAREHOUSE_OLAP.md) (stack analítico).
+**Versiones fijadas y recursos medidos de referencia:** PostgreSQL `16-alpine`, Redis `7.4-alpine`, Keycloak `26.0.8`, .NET `8.0`, Spark `3.5.10`, Hive Metastore `3.1.3`, Apache Superset `4.1.1` y Apache Airflow `3.4.0`. Validado en host Linux con `16 vCPU` y `15.32 GiB` de RAM (Spark local con `local[2]`).
+
+Documentación complementaria: [`docs/COMANDOS.md`](docs/COMANDOS.md) (comandos), [`docs/INFORME_PRUEBAS.md`](docs/INFORME_PRUEBAS.md) (trazabilidad Etapa 1 y Etapa 2), [`docs/CONFIGURACION_Y_DESISIONES.md`](docs/CONFIGURACION_Y_DESISIONES.md) (configuración y decisiones), [`docs/DISENO.md`](docs/DISENO.md) (diseño de la base de datos), [`docs/ANALITICA.md`](docs/ANALITICA.md), [`docs/OLAP.md`](docs/OLAP.md), [`docs/EXTRACCION_OLAP.md`](docs/EXTRACCION_OLAP.md), [`docs/WAREHOUSE_OLAP.md`](docs/WAREHOUSE_OLAP.md) y [`docs/RENDIMIENTO_OLAP.md`](docs/RENDIMIENTO_OLAP.md) (stack analítico y optimización medida).
 
 ---
 
@@ -214,11 +218,9 @@ Cuatro Parquet (`citas`, `clinicas`, `servicios`, `profesionales`) con esquema A
 explícito `1.0.0`, `_MANIFEST.json` con SHA-256 y conteos, y cero columnas PII.
 Definidos en `analytics/pipelines/extract/schemas.py`.
 
-### 3.3. Modelo dimensional y su diccionario
+### 3.3. Modelo dimensional, SCD tipo 2 y su diccionario
 
-`fact_cita` más `dim_clinica`, `dim_profesional`, `dim_servicio` y `dim_fecha`, con
-claves sustitutas y vistas `v_citas` / `v_ultima_carga`. Diccionario completo en
-[`docs/WAREHOUSE_OLAP.md`](docs/WAREHOUSE_OLAP.md#modelo-dimensional).
+`fact_cita` más `dim_clinica`, `dim_profesional` (SCD tipo 2 con clave sustituta `P:<clinica>:<prof>:v<version_dim>`, intervalos semiabiertos `[vigente_desde, vigente_hasta)` sin solapes, asociación histórica por `creada_utc` y límite de correcciones retroactivas documentado), `dim_servicio` y `dim_fecha`, con vistas `v_citas` y `v_ultima_carga`. Diccionario completo en [`docs/WAREHOUSE_OLAP.md`](docs/WAREHOUSE_OLAP.md#modelo-dimensional).
 
 ### 3.4. Descripción del DAG
 
@@ -255,16 +257,11 @@ publicación interrumpida.
 
 ### 3.9. Corte inicial/incremental, idempotencia, orden, fallas y política de aislamiento
 
-La ventana `(from_cambio_seq, cutoff_seq]` con `LOCK TABLE cita IN SHARE MODE` evita
-huecos por commits tardíos y empates de timestamp. `extraction` y `warehouse` son
-puntos de control independientes; repetir un lote es idempotente y un corte obsoleto
-se descarta sin revertir el estado publicado.
+La ventana `(from_cambio_seq, cutoff_seq]` con `LOCK TABLE cita IN SHARE MODE` evita huecos por commits tardíos y empates de timestamp. `extraction` y `warehouse` son puntos de control independientes; repetir un lote es idempotente y un corte obsoleto se descarta sin revertir el estado publicado. En Apache Superset, `analytics/superset/bootstrap_superset.py` aprovisiona automáticamente el dashboard `medicitas-olap`, los roles mínimos `Clinica_1`..`Clinica_6` (sin SQL Lab ni permisos de edición), cuentas locales `clinica1`..`clinica6`, reglas RLS `id_clinica = <id>` sobre `v_citas`, `DASHBOARD_RBAC = True` y `NullCache` + `Cache-Control: no-store`.
 
 ### 3.10. Matriz requisito–prueba–evidencia
 
-E2-1/E2-2/E2-3/E2-10 y CA2/CA4 en [`docs/EXTRACCION_OLAP.md`](docs/EXTRACCION_OLAP.md);
-E2-7/E2-8/E2-9 en [`docs/WAREHOUSE_OLAP.md`](docs/WAREHOUSE_OLAP.md#verificación).
-La trazabilidad general está en [`docs/INFORME_PRUEBAS.md`](docs/INFORME_PRUEBAS.md).
+La trazabilidad completa de Etapa 1 (`RF1`–`RF21`, `I1`–`I8`) y Etapa 2 (`E2-1`–`E2-12`, `CA1`–`CA8`, `R7`), junto con el conjunto pequeño de control y los comandos para correr las pruebas, se encuentra en [`docs/INFORME_PRUEBAS.md`](docs/INFORME_PRUEBAS.md). Detalles específicos por etapa en [`docs/EXTRACCION_OLAP.md`](docs/EXTRACCION_OLAP.md) y [`docs/WAREHOUSE_OLAP.md`](docs/WAREHOUSE_OLAP.md#verificación).
 
 ### 3.11. Informe de rendimiento: condiciones, datos, resultados y limitaciones
 
