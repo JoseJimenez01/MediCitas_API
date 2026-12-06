@@ -270,6 +270,7 @@ services:
     - ./analytics/benchmark:/opt/medicitas/benchmark
     - ./analytics/metrics:/opt/medicitas/metrics
     - ./analytics/sql:/opt/medicitas/sql:ro
+    - ./analytics/superset:/opt/medicitas/superset:ro
     - ./analytics/tests:/opt/medicitas/tests:ro
     - ./analytics/warehouse:/opt/warehouse
     - olap_data:/opt/medicitas/olap
@@ -398,6 +399,8 @@ services:
     volumes:
     - olap_data:/opt/medicitas/olap
     - ./analytics/pipelines:/opt/medicitas/pipelines:ro
+    - ./analytics/tests:/app/tests:ro
+    - ./analytics/superset:/opt/medicitas/superset:ro
     - olap_publication:/opt/medicitas/control
     depends_on:
       api:

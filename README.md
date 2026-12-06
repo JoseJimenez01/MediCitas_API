@@ -341,9 +341,9 @@ Se utilizó inteligencia artificial como apoyo puntual para desarrollar y revisa
 
 ### [Franco Rojas](https://github.com/frarojas)
 
-- Apoyo en la conexión del backend con los procedimientos almacenados de PostgreSQL (`SP_*`) y el manejo de la caché en Redis.
-- Apoyo puntual para adaptar las pruebas automatizadas al esquema de la base de datos y depurar errores de integración.
-- Consulta rápida de documentación y revisión de formato en archivos Markdown.
+- **Etapa 1:** Apoyo en la conexión del backend con los procedimientos almacenados de PostgreSQL (`SP_*`) y el manejo de la caché en Redis, adaptación puntual de pruebas automatizadas y revisión de formato en documentación Markdown.
+- **Etapa 2:** Apoyo en la revisión y estructuración del extractor incremental (`003-olap-extraction.sql`, `analytics/pipelines/extract/`), el módulo SCD tipo 2 en `dim_profesional`, la automatización de roles y reglas RLS en Apache Superset (`bootstrap_superset.py`), el generador/benchmark reproducible de rendimiento (`analytics/benchmark/`) y la ampliación de pruebas automatizadas.
+- **Verificaciones realizadas:** Revisión manual del código y consultas SQL generadas, ejecución completa sobre Docker Compose de las 192 pruebas automatizadas (Etapa 1 y Etapa 2), corridas reales del DAG `medicitas_olap` desde PostgreSQL hasta Spark Thrift Server (Beeline) y validación de aislamiento multi-clínica y reinicio persistente en Superset.
 
 ### [José Jiménez](https://github.com/JoseJimenez01)
 

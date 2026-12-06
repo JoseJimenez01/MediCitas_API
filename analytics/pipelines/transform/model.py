@@ -402,7 +402,7 @@ def create_model(
         "citas",
         rejects,
     )
-    cita = check_rows(cita, ["cambio_seq"], [], "secuencia de citas", rejects)
+    cita = check_rows(cita, ["cambio_seq"], [], "citas", rejects)
     cita = _quarantine_or_raise(
         cita,
         (~F.col("estado").isin(*STATES))

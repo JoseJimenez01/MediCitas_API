@@ -68,21 +68,21 @@ Passed!  - Failed:     0, Passed:    33, Skipped:     0, Total:    33 - Project_
 
 ---
 
-## 4. Etapa OLAP (E2-1 a E2-10)
+## 4. Etapa OLAP (`E2-1` a `E2-12`, `CA1`–`CA8` y `R7`)
 
-Las pruebas OLAP viven en `analytics/tests/` y se ejecutan en dos imágenes: pytest en
-la del extractor y `unittest` con Spark local en la de Airflow. La suite completa se
-documenta en [`OLAP.md`](OLAP.md#6-pruebas).
+El proyecto alcanza **192 pruebas automatizadas verificadas en verde** (**33** de Etapa 1 OLTP + **159** de Etapa 2 OLAP: `99` `pytest` en `olap-extractor`, `48` `unittest` PySpark/Airflow en `airflow` y `12` pruebas de integración `CA7` contra Apache Superset). La matriz completa con comandos reproducibles y tabla del conjunto pequeño de control está en [`docs/INFORME_PRUEBAS.md`](INFORME_PRUEBAS.md#3-trazabilidad-de-etapa-2-e2-1e2-12-y-módulo-r7).
 
-| Requisito | Qué verifica | Prueba |
+| Requisito | Qué verifica | Pruebas automatizadas |
 |---|---|---|
-| **E2-1** | Esquemas sin PII, versión monotónica y prohibición de borrado físico | `test_extraction_e2_1_to_3.py::test_e2_1_e2_10_least_privilege_no_pii_and_no_physical_delete` |
-| **E2-2** | Ventana `(from, cutoff]`, desempate por `cambio_seq` y watermark tras validar | `test_extraction_e2_1_to_3.py::test_e2_1_e2_2_lifecycle_changes_and_monotonic_version`, `::test_e2_2_concurrent_writers_and_timestamp_ties_no_gaps` |
-| **E2-3** | Lotes recuperables, SHA-256 y fallos inyectados | `test_extraction_e2_1_to_3.py::test_e2_3_recoverable_batches_fault_injection_and_state_separation` |
-| **E2-4** | Histórico + incremental, corte, huecos/obsoletos y sin recarga total | `test_olap_e2_4_e2_5.py::test_historico_e_incremental_sin_recargar_particion_intacta`, `test_validate.py::test_classify_*` |
-| **E2-5** | Deduplicación inter-ejecución, versión ganadora, rechazos y zonas horarias | `test_olap_e2_4_e2_5.py` (5 pruebas), `test_rejects_spark.py`, `test_generation.py` |
-| **E2-6** | DAG con 5 tareas, reintentos, parámetros, fallos y métricas JSONL | `test_dag.py`, `test_dag_failure.py`, `test_observability.py` |
-| **E2-7/8/9** | Modelo dimensional, publicación, recuperación e indicadores | `docs/WAREHOUSE_OLAP.md#verificación` |
-| **E2-10** | Permisos mínimos y sin PII | `test_extraction_e2_1_to_3.py` (E2-1/E2-10) |
+| **E2-1** | Esquemas sin PII, versión monotónica y prohibición de borrado físico | `test_extraction_e2_1_to_3.py` (4), `test_extract_contracts_and_state.py` (16 casos Arrow/PII) |
+| **E2-2** | Ventana `(from, cutoff]`, desempate por `cambio_seq` y concurrencia sin huecos | `test_extraction_e2_1_to_3.py::test_e2_1_e2_2_*`, `::test_e2_2_concurrent_writers_and_timestamp_ties_no_gaps` |
+| **E2-3** | Lotes recuperables, SHA-256, fallos inyectados y separación `extraction`/`warehouse` | `test_extraction_e2_1_to_3.py::test_e2_3_*`, `test_validate.py` (21), `test_extract_contracts_and_state.py` (22 casos de estado/locks) |
+| **E2-4** | Histórico + incremental, corte, huecos/obsoletos y reconstrucción solo de particiones afectadas | `test_olap_e2_4_e2_5.py` (5), `test_generation.py` (3), `test_transform_rules_spark.py` (traslado de mes) |
+| **E2-5** | Deduplicación inter-ejecución, versión ganadora, cuarentena granular y zonas horarias | `test_olap_e2_4_e2_5.py` (5), `test_rejects_spark.py` (4), `test_transform_rules_spark.py` (18) |
+| **E2-6** | DAG con 5 tareas, reintentos, parámetros, propagación de fallos y métricas JSONL | `test_dag.py` (6), `test_dag_failure.py` (1), `test_observability.py` (5) |
+| **E2-7/8/9** | Modelo estrella Hive/Parquet, publicación con bloqueo/recuperación (`fail_after=1`), idempotencia y conciliación de 4 indicadores (incluyendo periodo vacío y denominadores nulos) | `test_control_dataset_ca3_to_ca6.py` + `control_dataset.py`, `docs/WAREHOUSE_OLAP.md#verificación` |
+| **E2-10/11** | Sin PII, aprovisionamiento automático de Superset, roles mínimos `Clinica_1`..`Clinica_6`, RLS, `DASHBOARD_RBAC`, `NullCache` y pruebas `CA7` | `test_superset_security_unit.py` (31), `test_superset_isolation_ca7.py` (12 contra Superset activo) |
+| **E2-12** | Generador parametrizable (volumen/semilla), benchmark ≥3 corridas alternadas, equivalencia y `EXPLAIN FORMATTED` | `test_benchmark_e2_12.py` (2), `docs/RENDIMIENTO_OLAP.md` |
+| **R7 (SCD2)** | Versiones sin solapes en `dim_profesional`, asociación histórica por `creada_utc`, idempotencia, cambios de estado, frontera `[desde, hasta)` y clock skew | `test_scd2_profesional.py` (8), `test_control_dataset_ca3_to_ca6.py` |
 
 Recorrido completo: `./scripts/olap-e2e.sh` (advierte: modifica el OLTP de prueba).
