@@ -201,6 +201,7 @@ def mark_batch_applied(
     cutoff_time: str | None = None,
     obsolete: bool = False,
     validate: bool = True,
+    confirmed_at: str | None = None,
 ) -> dict[str, Any]:
     """Único escritor del estado `warehouse` de un lote aplicado.
 
@@ -248,7 +249,7 @@ def mark_batch_applied(
         warehouse["last_applied_cutoff_ts_utc"] = (
             cutoff_time or window["cutoff_ts_utc"]
         )
-        warehouse["updated_at_utc"] = utc_now_iso()
+        warehouse["updated_at_utc"] = confirmed_at or utc_now_iso()
 
     save_state(base_dir, state)
     return state

@@ -71,7 +71,9 @@ MSCK REPAIR TABLE medicitas_olap.fact_cita;
 CREATE OR REPLACE VIEW medicitas_olap.v_citas AS
 SELECT f.id_clinica, c.clinica, f.id_cita, f.id_cita_origen, f.version, f.estado,
        d.fecha AS fecha_atencion, f.mes_atencion, p.profesional, p.especialidad, s.servicio,
-       f.anticipacion_horas
+       f.anticipacion_horas, p.id_profesional, s.id_servicio,
+       concat(c.clinica, ' [', f.id_clinica, ']') AS clinica_etiqueta,
+       concat(p.profesional, ' [', f.id_clinica, ':', p.id_profesional, ']') AS profesional_etiqueta
 FROM medicitas_olap.fact_cita f
 JOIN medicitas_olap.dim_clinica c ON f.clinica_sk = c.clinica_sk
 JOIN medicitas_olap.dim_profesional p ON f.profesional_sk = p.profesional_sk

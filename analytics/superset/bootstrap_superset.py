@@ -20,11 +20,16 @@ Se ejecuta automáticamente en el arranque del contenedor ``superset`` después 
 
 from __future__ import annotations
 
+import json
 import os
 import sys
 
 ALLOWED_DATASETS = ("v_citas", "v_ultima_carga")
 DASHBOARD_SLUG = "medicitas-olap"
+DIMENSION_LABELS = {
+    "clinica": ("clinica_etiqueta", "Clínica"),
+    "profesional": ("profesional_etiqueta", "Profesional"),
+}
 
 # Permisos de mínimo privilegio para consultar el dashboard y sus gráficos con filtros
 # nativos. Quedan explícitamente excluidos SQL Lab, edición de datasets/RLS/conexiones/
@@ -74,6 +79,35 @@ def _parse_clinic_ids(raw: str) -> list[int]:
     if not ids:
         raise ValueError("SUPERSET_CLINIC_IDS debe incluir al menos un ID de clínica")
     return ids
+
+
+def _update_dimension_labels(dashboard, dataset) -> None:
+    from superset.connectors.sqla.models import TableColumn
+
+    names = {column.column_name for column in dataset.columns}
+    for column, label in DIMENSION_LABELS.values():
+        if column not in names:
+            dataset.columns.append(
+                TableColumn(
+                    column_name=column,
+                    verbose_name=label,
+                    type="STRING",
+                    groupby=True,
+                    filterable=True,
+                    is_active=True,
+                )
+            )
+
+    for chart in dashboard.slices:
+        if chart.datasource_type != "table" or chart.datasource_id != dataset.id:
+            continue
+        params = chart.params_dict
+        groupby = params.get("groupby", [])
+        renamed = [DIMENSION_LABELS.get(column, (column,))[0] for column in groupby]
+        if renamed != groupby:
+            params["groupby"] = renamed
+            chart.params = json.dumps(params, ensure_ascii=False)
+            chart.query_context = None
 
 
 def bootstrap() -> None:
@@ -183,6 +217,9 @@ def bootstrap() -> None:
         )
         if dashboard is None:
             raise RuntimeError(f"No se encontró el dashboard con slug '{DASHBOARD_SLUG}'")
+        for dataset in {chart.datasource for chart in dashboard.slices}:
+            if dataset is not None and dataset.table_name == "v_citas":
+                _update_dimension_labels(dashboard, dataset)
         dashboard.published = True
         dashboard.roles = list(clinic_roles)
 

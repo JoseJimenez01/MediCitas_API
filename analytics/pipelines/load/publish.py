@@ -11,12 +11,13 @@ import json
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+from urllib.parse import unquote, urlsplit
 
 from pyspark.sql import SparkSession
 
 from config import DB, SQL_DIR, require
 from extract.state import mark_batch_applied
-from transform.generation import prepare, stage_incremental
+from transform.generation import prepare, stage_incremental, sync_snapshot
 from validate.batch import load_manifest
 from validate.window import classify_batch, journal_info
 
@@ -62,7 +63,15 @@ def register(spark: SparkSession, root: Path, snapshot: Path, expected: int) -> 
     )
 
 
-def document_batch(state_path: Path, info: dict[str, Any]) -> None:
+def refresh_indicator_views(spark: SparkSession) -> None:
+    for statement in (SQL_DIR / "catalogo.sql").read_text(encoding="utf-8").split(";"):
+        if statement.lstrip().startswith("CREATE OR REPLACE VIEW "):
+            spark.sql(statement)
+
+
+def document_batch(
+    state_path: Path, info: dict[str, Any], confirmed_at: datetime | None = None
+) -> None:
     """Compatibilidad: delega en el escritor único de `extract.state`."""
     mark_batch_applied(
         state_path.parent.parent,
@@ -72,6 +81,7 @@ def document_batch(state_path: Path, info: dict[str, Any]) -> None:
         cutoff_time=info["cutoff_time"],
         obsolete=bool(info.get("obsolete")),
         validate=False,
+        confirmed_at=confirmed_at.isoformat() if confirmed_at is not None else None,
     )
 
 
@@ -110,6 +120,7 @@ def finish(
                         "Falla de prueba tras publicar una partición. Ejecuta --recover."
                     )
 
+        refresh_indicator_views(spark)
         expected = journal["expected"]
         require(
             spark.table(f"{DB}.fact_cita").count() == expected,
@@ -119,11 +130,19 @@ def finish(
             spark.table(f"{DB}.v_citas").count() == expected,
             "La vista no conserva el grano de los hechos",
         )
-        require(
-            spark.table(f"{DB}.v_ultima_carga").first().lote == journal["batch_id"],
-            "La marca de actualización no corresponde al lote publicado",
+        table = f"{DB}.ultima_carga"
+        location = (
+            spark.sql(f"DESCRIBE TABLE EXTENDED {table}")
+            .where("col_name = 'Location'")
+            .first()
+            .data_type
         )
-        document_batch(state_path, journal)
+        confirmed_at = datetime.now(timezone.utc)
+        spark.createDataFrame(
+            [(journal["batch_id"], confirmed_at)], "lote string, actualizado_utc timestamp"
+        ).write.mode("overwrite").insertInto(table)
+        sync_snapshot(Path(unquote(urlsplit(location).path)))
+        document_batch(state_path, journal, confirmed_at)
         marker.unlink()
         sync_dir(control)
     print(
@@ -169,6 +188,9 @@ def publish(
             spark.catalog.tableExists(f"{DB}.v_citas"),
             "Falta el catálogo asociado al estado del warehouse",
         )
+        if "profesional_etiqueta" not in spark.table(f"{DB}.v_citas").columns:
+            with lock(control / "queries.lock"):
+                refresh_indicator_views(spark)
         print(
             json.dumps({"lote": batch, "citas_aplicadas": 0, "estado": "ya_aplicado"})
         )
