@@ -110,29 +110,26 @@ Definido de forma reproducible en `analytics/tests/unit/control_dataset.py` y ve
 
 ## 6. Comandos reproducibles para ejecutar todas las pruebas
 
+### Ejecución unificada (192 pruebas: 33 Etapa 1 + 159 Etapa 2)
+
+```bash
+# Todo el proyecto en un solo comando (levanta el stack, asegura carga inicial y corre 33 + 159 pruebas):
+./scripts/test.sh
+# En Windows PowerShell:
+powershell -File scripts/test.ps1
+
+# O construyendo y ejecutando las dos imágenes autocontenidas directamente con --network host:
+docker build --target tests -t medicitas-tests . && docker run --rm --network host medicitas-tests
+docker build -f analytics/images/airflow/Dockerfile --target olap-tests -t medicitas-olap-tests . \
+  && docker run --rm --network host medicitas-olap-tests
+```
+
+### Ejecución modular por suite
+
 ```bash
 # 1) Regresión Etapa 1 (33 pruebas C# xUnit: concurrencia, auth, RLS)
 docker compose -f docker-compose.yml -f docker-compose.tests.yml --profile tests run --build --rm tests
 
-# 2) Extracción OLAP, validación, observabilidad, contratos/locks y seguridad Superset (99 pytest)
-docker compose --profile olap run --rm --entrypoint pytest olap-extractor -v \
-  /app/tests/test_extraction_e2_1_to_3.py \
-  /app/tests/unit/test_validate.py \
-  /app/tests/unit/test_observability.py \
-  /app/tests/unit/test_extract_contracts_and_state.py \
-  /app/tests/unit/test_superset_security_unit.py
-
-# 3) Suite PySpark/DAG/SCD2/Control/Benchmark/Reglas en Airflow (48 pruebas unittest)
-docker compose exec -T -w /opt/medicitas/tests/unit airflow \
-  python -W ignore::ResourceWarning -m unittest -v \
-  test_dag test_dag_failure test_generation test_olap_e2_4_e2_5 \
-  test_rejects_spark test_scd2_profesional test_benchmark_e2_12 \
-  test_control_dataset_ca3_to_ca6 test_transform_rules_spark
-
-# 4) Aislamiento, RLS, RBAC y no-caché en Apache Superset (12 pruebas CA7)
-docker compose exec -T \
-  -e SUPERSET_BASE_URL=http://superset:8088 \
-  -e SUPERSET_ADMIN_PASSWORD=admin \
-  -e SUPERSET_CLINIC_PASSWORD=MediCitasOlap123! \
-  airflow python /opt/medicitas/tests/test_superset_isolation_ca7.py -v
+# 2) Suite OLAP completa en un único pytest (159 pruebas: extracción, validación, Spark, DAG, SCD2, control, benchmark y CA7 Superset)
+docker compose -f docker-compose.yml -f docker-compose.tests.yml --profile tests run --build --rm olap-tests
 ```
