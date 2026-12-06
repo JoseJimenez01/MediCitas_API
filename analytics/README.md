@@ -6,12 +6,13 @@ datawarehouse y visualización. La guía completa está en [`docs/OLAP.md`](../d
 | Directorio | Contenido |
 |---|---|
 | `dags/` | DAGs montados en `/opt/airflow/dags` |
-| `pipelines/` | Fases `extract/`, `transform/`, `load/` y `cli/`, con `config.py` compartido |
+| `pipelines/` | Fases `extract/`, `validate/`, `transform/`, `load/` y `cli/`, más `config.py`, `observability.py` y `spark.py` |
 | `images/` | Dockerfiles de Airflow, Superset y extractor |
 | `sql/` | Catálogo Hive y consultas de indicadores |
 | `superset/` | Configuración de Superset y dashboard importable |
 | `thrift/` | Gate de publicación y arranque del Thrift Server |
-| `tests/` | Pruebas de extracción E2-1 a E2-3 |
+| `metrics/` | `dag_runs.jsonl` con cantidades, tiempos e indicadores por ejecución |
+| `tests/` | Pruebas E2-1 a E2-6 (extracción, transformación y DAG) |
 | `metastore/` | Catálogo Derby generado (no versionar) |
 | `warehouse/` | Parquet gestionado por Hive (no versionar) |
 
@@ -31,9 +32,10 @@ docker compose --profile olap run --rm warehouse --batch <batch_id>
 
 ## Estado
 
-La extracción y la publicación están implementadas. El DAG
-`dags/olap_raw_to_curated.py` es el transformador heredado (`raw → curated`) y
-todavía no conecta las fases; la integración se documenta en `docs/OLAP.md`.
+El DAG `dags/medicitas_olap.py` conecta extracción, validación, transformación Spark,
+carga y verificación, con reintentos, reproceso por `conf` y métricas en `metrics/`.
+La CLI con `--profile olap` sigue disponible para backfill y `--recover`.
+El detalle está en [`docs/OLAP.md`](../docs/OLAP.md).
 
 Los datos en ejecución viven en volúmenes: `olap_data` (`/opt/medicitas/olap`),
 `olap_publication` (`/opt/medicitas/control`), `airflow_home` y `superset_home`.

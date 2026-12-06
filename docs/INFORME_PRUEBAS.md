@@ -44,3 +44,19 @@ Este informe recoge las **33 pruebas automatizadas** del proyecto y lo que verif
 | **I6** | Bitácora de auditoría `append-only` | `I5_I6_ModuloAdicional_RLSYBitacoraInmutable` (`UPDATE`, `DELETE` y `TRUNCATE` fallan con `SQLSTATE 42501`). |
 | **I7** | PostgreSQL es la única fuente de verdad al reservar | `RF9_I1_CarreraTieneExactamenteUnaGanadora`, `RF7_RF9_RF10_RF11_I4_I7_I8_CacheYReprogramacionSonCoherentes`. |
 | **I8** | Invalidación inmediata de la caché al cambiar la disponibilidad | `RF7_RF9_RF10_RF11_I4_I7_I8_CacheYReprogramacionSonCoherentes` (verifica `cacheHit` y actualización inmediata tras reservar, reprogramar y cancelar). |
+
+---
+
+## Cobertura OLAP añadida
+
+La Etapa 2 incorpora suites en `analytics/tests/` con trazabilidad E2-1 a E2-10 en
+[`docs/PRUEBAS.md`](PRUEBAS.md#4-etapa-olap-e2-1-a-e2-10). Resumen de resultados
+verificados en este entorno:
+
+- 21 pruebas pytest de validación/observabilidad (imagen del extractor).
+- 8 pruebas Spark locales de rechazos y generación + 5 de E2-4/E2-5 + 6 de DagBag +
+  1 de propagación de fallos (imagen de Airflow).
+- `airflow dags test medicitas_olap` con lote sintético: DagRun `success` y línea
+  JSONL con cantidades, tiempos, indicadores y estado en `analytics/metrics/`.
+
+El detalle de ejecución y evidencia está en [`docs/OLAP.md`](OLAP.md#6-pruebas).

@@ -18,9 +18,11 @@ docker compose --profile olap run --rm olap-extractor --mode incremental --batch
 docker compose --profile olap run --rm warehouse --batch incremento-01
 ```
 
-El DAG actual (`analytics/dags/olap_raw_to_curated.py`) todavía **no** encadena estas
-etapas: su conexión con la extracción y con la publicación está pendiente
-(ver [`OLAP.md`](OLAP.md)). El contrato vigente es el [lote crudo 1.0.0](EXTRACCION_OLAP.md),
+El DAG `medicitas_olap` realiza estas mismas operaciones de forma orquestada:
+`extraer → validar → transformar_spark → cargar → verificar`. Puede dispararse con
+`--conf '{"batch_id":"historico-01","periodo_desde":"2026-01-01","periodo_hasta":"2027-01-01"}'`
+y deja un registro por ejecución en `analytics/metrics/dag_runs.jsonl` (ver
+[`OLAP.md`](OLAP.md)). El contrato vigente es el [lote crudo 1.0.0](EXTRACCION_OLAP.md),
 con cuatro Parquet, `_MANIFEST.json` y `state/watermarks.json` en `olap_data`. El extractor
 lee el OLTP `bd`. El catálogo Hive es Derby embebido en `analytics/metastore/` (no existe
 `analytics-db`); los metadatos de Superset viven en `superset_home`. Los datos analíticos
@@ -37,12 +39,12 @@ viven en `analytics/warehouse`, montado como `/opt/warehouse`.
 | Servicio | `S:<clínica>:<servicio>` | IDs de clínica y servicio, nombre, especialidad y duración. |
 | Fecha | `YYYYMMDD` | Fecha local, año, mes y día. El hecho la referencia para creación y atención. |
 
-Spark verifica hashes, columnas, conteos, claves únicas, campos obligatorios y referencias antes de publicar. Una dimensión faltante detiene el lote. Las dimensiones pequeñas mantienen sus claves al refrescar los atributos disponibles. Las tablas y vistas se consultan por nombre desde una sesión nueva gracias al catálogo Hive.
+Spark verifica hashes, columnas, conteos, claves únicas, campos obligatorios y referencias antes de publicar. Las filas que incumplen una regla se escriben en `/opt/warehouse/rejects/<lote>/` con `regla`, `motivo_rechazo`, `entidad`, `batch_id` y marca de tiempo; el pipeline continúa con las válidas y reporta `leídos/válidos/rechazados`. Una dimensión faltante deja de ser un error silencioso: se cuarentena y se explica en las métricas. Las dimensiones pequeñas mantienen sus claves al refrescar los atributos disponibles. Las tablas y vistas se consultan por nombre desde una sesión nueva gracias al catálogo Hive.
 
 ## Publicación y recuperación
 
 1. El publicador compara el corte del lote con el último corte aplicado. Rechaza los huecos y conserva la versión mayor por cita. Una reprogramación conserva el registro original y el vínculo de la sucesora. Repetir un lote devuelve `ya_aplicado` con cero cambios.
-2. Prepara y valida una generación Parquet separada. Si una cita cambia de mes, reconstruye tanto la partición anterior como la nueva. Conserva las demás ubicaciones de hechos. Reconcilia el número de citas contra el total del manifiesto.
+2. Prepara y valida una generación Parquet separada. Si una cita cambia de mes, reconstruye tanto la partición anterior como la nueva. Conserva las demás ubicaciones de hechos: un incremento nunca recarga toda la base analítica. Sin rechazos, el total de hechos debe igualar el total del manifiesto; con rechazos, `válidos ≤ total` y la diferencia se reporta en las métricas de la ejecución.
 3. Registra las operaciones pendientes y completadas en `publishing.json`, dentro del volumen `olap_publication`. Cierra las consultas nuevas, espera las sesiones Thrift en curso hasta 180 segundos y actualiza las ubicaciones del catálogo. Después valida los conteos y la marca de última carga, confirma `warehouse` en el estado y retira el diario. El OLTP sigue disponible.
 4. Para simular una interrupción, agrega `--fail-after-partitions 1` al primer intento de publicar un lote nuevo con cambios. Thrift cierra la conexión y Superset devuelve HTTP 503 en solicitudes de datos. Ejecuta la recuperación y actualiza el tablero.
 

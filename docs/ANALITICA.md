@@ -76,16 +76,16 @@ compartida por `olap-extractor`, Airflow, Spark y el metastore:
 │   ├── profesionales.parquet
 │   └── _MANIFEST.json
 ├── state/                   # watermarks.json y extraction_log.jsonl
-└── curated/                 # tablas Parquet resultantes de la transformacion
 ```
 
-El DAG heredado `analytics/dags/olap_raw_to_curated.py` lee los lotes con
-`status="COMPLETE"`, deduplica `citas` por `(id_clinica, id_cita)` conservando la mayor
-`version`, y escribe las tablas en `curated/` con PySpark. **Está pendiente de conectar
-con la extracción y con la publicación al datawarehouse**; el flujo canónico se describe
-en [`OLAP.md`](OLAP.md). El metastore mantiene su
-catálogo Derby en `analytics/metastore/` y las tablas gestionadas de Hive siguen en
-`analytics/warehouse/` (`/opt/warehouse`), montado también en Spark.
+El DAG `analytics/dags/medicitas_olap.py` lee los lotes con `status="COMPLETE"`,
+dedupica `citas` por `(id_clinica, id_cita)` conservando la mayor `version`, genera el
+modelo dimensional con PySpark y publica las tablas en el catálogo. Las filas
+rechazadas se escriben en `/opt/warehouse/rejects/<batch_id>/` con su motivo y cada
+ejecución se registra en `analytics/metrics/dag_runs.jsonl`. El flujo completo se
+describe en [`OLAP.md`](OLAP.md). El metastore mantiene su catálogo Derby en
+`analytics/metastore/` y las tablas gestionadas de Hive siguen en
+`analytics/warehouse/` (`/opt/warehouse`), montado también en Spark y Airflow.
 
 Los metadatos de Superset viven en SQLite dentro del volumen `superset_home`, y los de
 Airflow en SQLite dentro de `airflow_home`. Ninguno de los tres es la fuente de datos
@@ -183,10 +183,11 @@ Verificación usada al implementar:
 - `curl localhost:8085/api/v2/version` → `200` (Airflow).
 - `docker compose logs airflow`: `airflow standalone` levanta api-server, scheduler,
   dag-processor y triggerer; el login es `AIRFLOW_ADMIN_USER` / `AIRFLOW_ADMIN_PASSWORD`.
-- `docker compose exec airflow airflow dags list` incluye `olap_raw_to_curated`
-  (despausado) y los dag runs terminan en `success`.
-- Prueba end-to-end: se creó un lote `raw/batch_test` con dos versiones de la misma cita,
-  se disparó el DAG y en `curated/citas/` quedó **una** fila con `version=2`. Los datos
-  de prueba se eliminaron después.
+- `docker compose exec airflow airflow dags list` incluye `medicitas_olap` (5 tareas,
+  `max_active_runs=1`) y los dag runs terminan en `success`.
+- Prueba end-to-end: `./scripts/olap-e2e.sh` aplica un histórico y un incremento, y
+  deja una línea en `analytics/metrics/dag_runs.jsonl` con cantidades, tiempos e
+  indicadores. Las suites sintéticas de `analytics/tests/unit` cubren deduplicación
+  inter-ejecución, rechazos, zonas horarias y propagación de fallos.
 - PyHive en Superset sigue conectando a `spark-thrift-server:10000` y `SHOW DATABASES`
   devuelve `default`: el metastore Derby atiende el catálogo compartido con Spark.

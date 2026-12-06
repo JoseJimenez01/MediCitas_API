@@ -198,7 +198,7 @@ La guía canónica es [`docs/OLAP.md`](docs/OLAP.md); el detalle por etapa está
 OLTP PostgreSQL (bd)
   └─ vistas sin PII + cambio_seq ──> olap-extractor ──> olap_data/raw/<batch>/
                                                     └─> state/watermarks.json
-                                          │ (pendiente de cablear en el DAG)
+                                          │ (DAG medicitas_olap)
                                           ▼
                              Spark: validación y transformación
                                           ▼
@@ -207,10 +207,9 @@ OLTP PostgreSQL (bd)
                        Spark SQL / Hive (medicitas_olap) ──> Superset
 ```
 
-Hoy la extracción y la publicación se ejecutan por CLI con `--profile olap`. El DAG
-`analytics/dags/olap_raw_to_curated.py` transforma `raw → curated`, pero **aún no
-encadena las fases**: su integración se documenta en `docs/OLAP.md` y queda para la
-siguiente iteración.
+El DAG `analytics/dags/medicitas_olap.py` encadena las cinco fases. La CLI con
+`--profile olap` sigue disponible para extracciones manuales, backfill y `--recover`,
+pero la ruta normal es el DAG (ver [`docs/OLAP.md`](docs/OLAP.md)).
 
 ### 3.2. Esquemas de extracción
 
@@ -227,9 +226,11 @@ claves sustitutas y vistas `v_citas` / `v_ultima_carga`. Diccionario completo en
 ### 3.4. Descripción del DAG
 
 Airflow 3.4 en modo `standalone` con `analytics/dags` montado como `/opt/airflow/dags`.
-El DAG heredado publica `curated/` con PySpark; el DAG unificado (extracción →
-validación → transformación → publicación → verificación) está pendiente, con
-`max_active_runs=1` para no competir por `olap_data`.
+El DAG `medicitas_olap` tiene cinco tareas (`extraer`, `validar`, `transformar_spark`,
+`cargar` y `verificar`) con reintentos, parámetros por `conf` (`batch_id`, `modo` y
+periodo), programación `@hourly`, `catchup=False` y `max_active_runs=1` para no
+competir por `olap_data`. Cada ejecución registra conteos, tiempos, indicadores y
+estado en `analytics/metrics/dag_runs.jsonl`.
 
 ### 3.5. Fórmulas de indicadores
 
@@ -253,7 +254,9 @@ y cambia la ubicación de la tabla en el catálogo.
 ### 3.8. Validaciones de integridad y protocolo de publicación y recuperación
 
 Se verifican hashes, esquemas, conteos, nulos, claves duplicadas y foreign keys antes
-de publicar. `publishing.json` registra el progreso por partición; `queries.lock`
+de publicar. Las filas rechazadas se conservan en `/opt/warehouse/rejects/<lote>/` con
+regla y motivo, y las cantidades leídas/válidas/rechazadas/aplicadas se registran por
+ejecución. `publishing.json` registra el progreso por partición; `queries.lock`
 bloquea lecturas nuevas mientras se cambian ubicaciones y `--recover` reanuda una
 publicación interrumpida.
 
@@ -267,8 +270,10 @@ se descarta sin revertir el estado publicado.
 ### 3.10. Matriz requisito–prueba–evidencia
 
 E2-1/E2-2/E2-3/E2-10 y CA2/CA4 en [`docs/EXTRACCION_OLAP.md`](docs/EXTRACCION_OLAP.md);
+E2-4/E2-5/E2-6 en [`docs/PRUEBAS.md`](docs/PRUEBAS.md#4-etapa-olap-e2-1-a-e2-10);
 E2-7/E2-8/E2-9 en [`docs/WAREHOUSE_OLAP.md`](docs/WAREHOUSE_OLAP.md#verificación).
-La trazabilidad general está en [`docs/INFORME_PRUEBAS.md`](docs/INFORME_PRUEBAS.md).
+El recorrido completo está en [`scripts/olap-e2e.sh`](scripts/olap-e2e.sh) y la
+trazabilidad general en [`docs/INFORME_PRUEBAS.md`](docs/INFORME_PRUEBAS.md).
 
 ### 3.11. Informe de rendimiento: condiciones, datos, resultados y limitaciones
 
@@ -290,7 +295,7 @@ de rendimiento en este entorno tras la reorganización.
 ├── db/init/01-keycloak-db.sql # base exclusiva de Keycloak (1er arranque del volumen)
 ├── analytics/                 # único lugar del stack analítico (antes olap/ + e2-07-09/)
 │   ├── README.md              # arquitectura, comandos y estado del pipeline
-│   ├── dags/                  # DAGs de Airflow (montado en /opt/airflow/dags)
+│   ├── dags/                  # DAG medicitas_olap (montado en /opt/airflow/dags)
 │   ├── pipelines/             # fases del pipeline OLAP
 │   │   ├── extract/           # extracción incremental (E2-1 a E2-3)
 │   │   ├── transform/         # modelo dimensional
