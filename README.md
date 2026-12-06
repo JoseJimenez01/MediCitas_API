@@ -196,21 +196,17 @@ La guía canónica es [`docs/OLAP.md`](docs/OLAP.md); el detalle por etapa está
 
 ```text
 OLTP PostgreSQL (bd)
-  └─ vistas sin PII + cambio_seq ──> olap-extractor ──> olap_data/raw/<batch>/
-                                                    └─> state/watermarks.json
-                                          │ (pendiente de cablear en el DAG)
-                                          ▼
-                             Spark: validación y transformación
-                                          ▼
-                    publicación atómica (publishing.json + queries.lock)
-                                          ▼
-                       Spark SQL / Hive (medicitas_olap) ──> Superset
+  └─ vistas sin PII + cambio_seq ──> Airflow (DAG medicitas_olap)
+                                       ├─ extraer ──> olap_data/raw/<batch>/ + state/watermarks.json
+                                       ├─ validar ──> integridad SHA-256, esquema y ventana
+                                       ├─ transformar_spark ──> modelo dimensional + rejects/
+                                       ├─ cargar ──> publicación atómica (publishing.json + queries.lock)
+                                       └─ verificar ──> Spark SQL / Hive (medicitas_olap) ──> Superset
 ```
 
-Hoy la extracción y la publicación se ejecutan por CLI con `--profile olap`. El DAG
-`analytics/dags/olap_raw_to_curated.py` transforma `raw → curated`, pero **aún no
-encadena las fases**: su integración se documenta en `docs/OLAP.md` y queda para la
-siguiente iteración.
+El DAG `analytics/dags/medicitas_olap.py` orquesta todo el flujo de punta a punta y
+también se mantienen los CLIs `olap-extractor` y `warehouse` con `--profile olap`
+para ejecuciones manuales y recuperación (`--recover`); ver [`docs/OLAP.md`](docs/OLAP.md).
 
 ### 3.2. Esquemas de extracción
 
@@ -227,9 +223,9 @@ claves sustitutas y vistas `v_citas` / `v_ultima_carga`. Diccionario completo en
 ### 3.4. Descripción del DAG
 
 Airflow 3.4 en modo `standalone` con `analytics/dags` montado como `/opt/airflow/dags`.
-El DAG heredado publica `curated/` con PySpark; el DAG unificado (extracción →
-validación → transformación → publicación → verificación) está pendiente, con
-`max_active_runs=1` para no competir por `olap_data`.
+El DAG `medicitas_olap` coordina `extraer → validar → transformar_spark → cargar → verificar`
+con `max_active_runs=1`, `retries=2`, parámetros de reprocesamiento (`batch_id`, `modo`,
+`periodo_desde`, `periodo_hasta`) y métricas en `analytics/metrics/dag_runs.jsonl`.
 
 ### 3.5. Fórmulas de indicadores
 

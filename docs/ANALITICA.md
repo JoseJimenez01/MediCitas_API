@@ -31,8 +31,8 @@ Razón de esta combinación:
   dag-processor y triggerer en **un solo contenedor**, como pedía el diseño.
 - El provider `apache-airflow-providers-apache-spark` `6.3.4` exige `pyspark>=4.0` y
   `pyspark-client`; por eso se fija `5.3.2`, que es compatible con Spark 3.5.10.
-- La API .NET 8 no consume Spark directamente: solo espera a que los servicios estén
-  `healthy`. No se agregó ODBC/JDBC ni paquetes NuGet.
+- La API .NET 8 no consume Spark directamente ni depende de los servicios analíticos;
+  no se agregó ODBC/JDBC ni paquetes NuGet.
 
 Driver de Superset: `pyhive==0.7.0`, `thrift==0.20.0`, `pure-sasl==0.6.2` y
 `thrift-sasl==0.4.3`. Cadena de conexión en Superset:
@@ -79,13 +79,12 @@ compartida por `olap-extractor`, Airflow, Spark y el metastore:
 └── curated/                 # tablas Parquet resultantes de la transformacion
 ```
 
-El DAG heredado `analytics/dags/olap_raw_to_curated.py` lee los lotes con
-`status="COMPLETE"`, deduplica `citas` por `(id_clinica, id_cita)` conservando la mayor
-`version`, y escribe las tablas en `curated/` con PySpark. **Está pendiente de conectar
-con la extracción y con la publicación al datawarehouse**; el flujo canónico se describe
-en [`OLAP.md`](OLAP.md). El metastore mantiene su
-catálogo Derby en `analytics/metastore/` y las tablas gestionadas de Hive siguen en
-`analytics/warehouse/` (`/opt/warehouse`), montado también en Spark.
+El DAG unificado `analytics/dags/medicitas_olap.py` encadena extracción, validación,
+transformación PySpark (con cuarentena de rechazos y deduplicación por `version`),
+publicación atómica en el catálogo Hive y verificación de indicadores; el flujo canónico
+se describe en [`OLAP.md`](OLAP.md). El metastore mantiene su catálogo Derby en
+`analytics/metastore/` y las tablas gestionadas de Hive siguen en
+`analytics/warehouse/` (`/opt/warehouse`), montado también en Spark y Airflow.
 
 Los metadatos de Superset viven en SQLite dentro del volumen `superset_home`, y los de
 Airflow en SQLite dentro de `airflow_home`. Ninguno de los tres es la fuente de datos
@@ -183,10 +182,8 @@ Verificación usada al implementar:
 - `curl localhost:8085/api/v2/version` → `200` (Airflow).
 - `docker compose logs airflow`: `airflow standalone` levanta api-server, scheduler,
   dag-processor y triggerer; el login es `AIRFLOW_ADMIN_USER` / `AIRFLOW_ADMIN_PASSWORD`.
-- `docker compose exec airflow airflow dags list` incluye `olap_raw_to_curated`
-  (despausado) y los dag runs terminan en `success`.
-- Prueba end-to-end: se creó un lote `raw/batch_test` con dos versiones de la misma cita,
-  se disparó el DAG y en `curated/citas/` quedó **una** fila con `version=2`. Los datos
-  de prueba se eliminaron después.
+- `docker compose exec airflow airflow dags list` incluye `medicitas_olap`
+  y las pruebas unitarias (`test_dag.py`, `test_validate.py`, `test_olap_e2_4_e2_5.py`)
+  validan el DAG y las transformaciones Spark.
 - PyHive en Superset sigue conectando a `spark-thrift-server:10000` y `SHOW DATABASES`
   devuelve `default`: el metastore Derby atiende el catálogo compartido con Spark.

@@ -31,9 +31,9 @@ docker compose --profile olap run --rm warehouse --batch <batch_id>
 
 ## Estado
 
-La extracción y la publicación están implementadas. El DAG
-`dags/olap_raw_to_curated.py` es el transformador heredado (`raw → curated`) y
-todavía no conecta las fases; la integración se documenta en `docs/OLAP.md`.
+El DAG `dags/medicitas_olap.py` encadena extracción, validación, transformación Spark,
+publicación atómica y verificación de indicadores; los detalles del flujo están en
+`docs/OLAP.md`.
 
 Los datos en ejecución viven en volúmenes: `olap_data` (`/opt/medicitas/olap`),
 `olap_publication` (`/opt/medicitas/control`), `airflow_home` y `superset_home`.

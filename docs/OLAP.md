@@ -8,16 +8,19 @@ en un único `docker-compose.yml`.
 
 ```text
 analytics/
-├── dags/                  # DAGs de Airflow (olap_raw_to_curated.py, heredado)
+├── dags/                  # DAG unificado medicitas_olap.py
 ├── pipelines/             # fases del pipeline (config.py y require compartidos)
 │   ├── extract/           # extractor, esquemas, estado y CLI con pipeline.lock
-│   ├── transform/         # modelo dimensional y reglas de negocio
-│   ├── load/              # publicación, journal, bloqueos
-│   └── cli/               # entrypoint de publicación
+│   ├── validate/          # validación de manifiestos y ventana sin Spark
+│   ├── transform/         # modelo dimensional, generación Parquet y cuarentena
+│   ├── load/              # publicación atómica, journal, bloqueos
+│   └── cli/               # entrypoint de publicación manual y recuperación
 ├── sql/                   # catalogo.sql e indicadores.sql
 ├── images/                # Dockerfiles de Airflow, Superset y extractor
 ├── superset/              # superset_config.py y dashboards/
 ├── thrift/                # gate.py y start-thrift.sh
+├── metrics/               # métricas de ejecuciones del DAG (dag_runs.jsonl)
+├── tests/                 # pruebas unitarias y de integración OLAP
 ├── metastore/             # Derby del Hive Metastore (generado, ignorado por Git)
 └── warehouse/             # Parquet gestionado por Hive (generado, ignorado por Git)
 ```
@@ -31,16 +34,13 @@ los datos gestionados en `/opt/warehouse` y el control de publicación en
 ```text
 bd (OLTP)
   → v_olap_* (sin PII, cambio_seq)
-  → olap-extractor → raw/<batch_id>/ + state/watermarks.json
-  → [DAG: validación → transformación → publicación]   ← pendiente de cablear
-  → medicitas_olap.{dim_*,fact_cita,v_citas}
-  → spark-thrift-server → Superset
+  → DAG medicitas_olap: extraer → validar → transformar_spark → cargar → verificar
+  → raw/<batch_id>/ + state/watermarks.json + warehouse/rejects/
+  → medicitas_olap.{dim_*,fact_cita,v_citas,v_ultima_carga}
+  → spark-thrift-server (gate.py) → Superset
 ```
 
-La extracción y la publicación funcionan hoy por CLI. El DAG existente
-`analytics/dags/olap_raw_to_curated.py` genera `curated/` pero **no** encadena las
-fases ni publica en el catálogo; queda como transformador heredado hasta que se
-implemente el DAG unificado.
+El DAG `analytics/dags/medicitas_olap.py` encadena todas las fases (con `max_active_runs=1`, reintentos y parámetros para reprocesamiento) y también se conservan los CLIs `olap-extractor` y `warehouse` tras el perfil `olap` para ejecución manual, backfill y recuperación (`--recover`).
 
 ## 3. Compose único
 
@@ -65,7 +65,7 @@ implemente el DAG unificado.
 | Validación de integridad del lote (SHA-256, esquema, conteos) | Implementada | `analytics/pipelines/extract/state.py` |
 | Transformación dimensional y reglas de negocio | Implementada como funciones | `analytics/pipelines/transform/model.py` |
 | Publicación atómica y recuperación | Implementada | `analytics/pipelines/load/publish.py`, `load/publication.py` |
-| Orquestación extract → validate → transform → publish → verify | **Pendiente** | `analytics/dags/` |
+| Orquestación extract → validate → transform → publish → verify | Implementada | `analytics/dags/medicitas_olap.py` |
 | Dashboard y fórmulas | Implementados | `analytics/superset/dashboards/`, `analytics/sql/indicadores.sql` |
 
 ## 5. Comandos

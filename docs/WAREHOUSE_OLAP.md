@@ -18,13 +18,15 @@ docker compose --profile olap run --rm olap-extractor --mode incremental --batch
 docker compose --profile olap run --rm warehouse --batch incremento-01
 ```
 
-El DAG actual (`analytics/dags/olap_raw_to_curated.py`) todavía **no** encadena estas
-etapas: su conexión con la extracción y con la publicación está pendiente
-(ver [`OLAP.md`](OLAP.md)). El contrato vigente es el [lote crudo 1.0.0](EXTRACCION_OLAP.md),
-con cuatro Parquet, `_MANIFEST.json` y `state/watermarks.json` en `olap_data`. El extractor
-lee el OLTP `bd`. El catálogo Hive es Derby embebido en `analytics/metastore/` (no existe
-`analytics-db`); los metadatos de Superset viven en `superset_home`. Los datos analíticos
-viven en `analytics/warehouse`, montado como `/opt/warehouse`.
+El DAG `analytics/dags/medicitas_olap.py` encadena de punta a punta las fases de
+extracción, validación, transformación Spark, publicación atómica y verificación
+(ver [`OLAP.md`](OLAP.md)), manteniendo los CLIs `olap-extractor` y `warehouse` para
+operaciones puntuales y recuperación (`--recover`). El contrato vigente es el
+[lote crudo 1.0.0](EXTRACCION_OLAP.md), con cuatro Parquet, `_MANIFEST.json` y
+`state/watermarks.json` en `olap_data`. El extractor lee el OLTP `bd`. El catálogo
+Hive es Derby embebido en `analytics/metastore/` (no existe `analytics-db`); los
+metadatos de Superset viven en `superset_home`. Los datos analíticos viven en
+`analytics/warehouse`, montado como `/opt/warehouse`.
 
 ## Modelo dimensional
 
