@@ -155,10 +155,16 @@ def stage_incremental(
 ) -> dict[str, Any]:
     """Genera una nueva generación Parquet con solo las particiones afectadas."""
     current = spark.table(f"{DB}.fact_cita")
+    current_prof = spark.table(f"{DB}.dim_profesional")
     collector = RejectCollector(spark, manifest["batch_id"], rejects_dir or REJECTS_DIR)
     frames, _ = read_batch(spark, directory, manifest)
     model = create_model(
-        frames, manifest["window"], spark, previous=current, rejects=collector
+        frames,
+        manifest["window"],
+        spark,
+        previous=current,
+        rejects=collector,
+        previous_dim_profesional=current_prof,
     )
     summary = collector.summary()
     collector.write()
@@ -206,13 +212,14 @@ def stage_incremental(
 
     dimensions = (
         ("dim_clinica", "clinica_sk"),
-        ("dim_profesional", "profesional_sk"),
         ("dim_servicio", "servicio_sk"),
         ("dim_fecha", "fecha_sk"),
     )
     for name, key in dimensions:
         dimension = retain_dimension(spark.table(f"{DB}.{name}"), model[name], key)
         write_table(name, dimension)
+    # dim_profesional ya contiene el historial completo SCD tipo 2 validado.
+    write_table("dim_profesional", model["dim_profesional"])
 
     months = (
         changes.select("mes_atencion")

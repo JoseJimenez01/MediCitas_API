@@ -35,11 +35,21 @@ metadatos de Superset viven en `superset_home`. Los datos analíticos viven en
 | Dimensión | Clave sustituta | Origen y atributos |
 |---|---|---|
 | Clínica | `C:<clínica>` | ID de clínica, nombre, identificador y zona horaria. |
-| Profesional | `P:<clínica>:<profesional>` | IDs de clínica y profesional, nombre, especialidad, actividad y actualización. |
+| Profesional (SCD tipo 2) | `P:<clínica>:<profesional>:v<version_dim>` | IDs de clínica y profesional, nombre, especialidad (`id_especialidad`, `especialidad`), `activo`, `actualizado_utc`, `version_dim`, `vigente_desde`, `vigente_hasta` y `es_actual`. |
 | Servicio | `S:<clínica>:<servicio>` | IDs de clínica y servicio, nombre, especialidad y duración. |
 | Fecha | `YYYYMMDD` | Fecha local, año, mes y día. El hecho la referencia para creación y atención. |
 
-Spark verifica hashes, columnas, conteos, claves únicas, campos obligatorios y referencias antes de publicar. Una dimensión faltante detiene el lote. Las dimensiones pequeñas mantienen sus claves al refrescar los atributos disponibles. Las tablas y vistas se consultan por nombre desde una sesión nueva gracias al catálogo Hive.
+Spark verifica hashes, columnas, conteos, claves únicas, campos obligatorios y referencias antes de publicar. Una dimensión faltante detiene el lote. Las dimensiones pequeñas mantienen sus claves al refrescar los atributos disponibles; en `dim_profesional` la reconstrucción completa preserva todas las versiones históricas cerradas y sus claves sustitutas. Las tablas y vistas se consultan por nombre desde una sesión nueva gracias al catálogo Hive.
+
+### Dimensión histórica `dim_profesional` (SCD tipo 2)
+
+Para conservar la especialidad histórica de cada profesional sin alterar hechos pasados (módulo obligatorio para grupos de tres), `medicitas_olap.dim_profesional` implementa Slowly Changing Dimension tipo 2:
+
+- **Clave de negocio y clave sustituta estable**: cada versión de `(id_clinica, id_profesional)` recibe `version_dim` incremental (`1, 2, ...`) y clave sustituta determinista `P:<id_clinica>:<id_profesional>:v<version_dim>`. Reconstruir el Parquet completo de la dimensión en cargas incrementales nunca regenera ni modifica claves de versiones anteriores.
+- **Atributos rastreados**: `profesional`, `id_especialidad`, `especialidad` y `activo`. Repetir un lote o actualizar `actualizado_utc` sin cambios en estos atributos es idempotente y no crea una nueva versión.
+- **Intervalos de vigencia sin solapes**: cada versión usa el intervalo semiabierto `[vigente_desde, vigente_hasta)` en UTC. La versión inicial (`version_dim = 1`) nace en `1900-01-01 00:00:00` para cubrir todo el histórico inicial y las versiones abiertas usan `vigente_hasta = 9999-12-31 23:59:59` con `es_actual = true`. Al detectarse un cambio, la versión activa se cierra exactamente en `actualizado_utc` (`es_actual = false`) y la nueva versión abre en ese mismo instante (`es_actual = true`), garantizando contigüidad sin huecos ni solapes. Antes de escribir la generación, `validate_scd2_profesional()` verifica unicidad de `profesional_sk`, una única versión actual por profesional, `vigente_desde < vigente_hasta` y cero solapamientos.
+- **Instante de negocio y estabilidad ante cambios de estado**: las citas nuevas se asocian a `dim_profesional` mediante el instante de negocio `creada_utc` (`creada_utc >= vigente_desde AND creada_utc < vigente_hasta`). Las citas ya existentes en `fact_cita` que reciben actualizaciones de estado (`reservada → atendida`, `cancelada`, `ausente` o `reprogramada`) preservan explícitamente su `profesional_sk` previo (`COALESCE(prev.profesional_sk, resolved_sk)`), por lo que un cambio de estado posterior nunca las desplaza a la versión vigente actual. En una reprogramación, la nueva cita sucesora tiene su propia `creada_utc` y se asocia a la vigencia correspondiente a su creación.
+- **Límite declarado sobre correcciones retroactivas**: el extractor OLAP lee el estado vigente de `v_olap_profesionales` al momento de cada corte y no un registro de auditoría de cambios intermedios del OLTP. En consecuencia: (1) si un profesional cambia de especialidad más de una vez entre dos extracciones consecutivas, solo se observa el estado final del corte; (2) si en el OLTP se edita retroactivamente la especialidad o `actualizado_en` con una fecha anterior a citas ya publicadas en lotes previos, los hechos previamente publicados conservan su `profesional_sk` histórico y no se reasocian retroactivamente salvo mediante una recarga histórica completa planificada.
 
 ## Publicación y recuperación
 

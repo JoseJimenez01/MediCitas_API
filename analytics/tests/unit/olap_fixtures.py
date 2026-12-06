@@ -84,6 +84,8 @@ def cita(
     fin_minute: int = 30,
     id_profesional: int = 1,
     id_cita_origen: int | None = None,
+    creada_utc: datetime | None = None,
+    actualizada_en_utc: datetime | None = None,
 ) -> dict[str, Any]:
     return {
         "id_clinica": 1,
@@ -91,13 +93,13 @@ def cita(
         "id_cita_origen": id_cita_origen,
         "id_profesional": id_profesional,
         "id_servicio": 1,
-        "creada_utc": ts(1, month=mes),
+        "creada_utc": creada_utc or ts(1, month=mes),
         "hora_inicio_utc": ts(dia, inicio_hour, month=mes),
         "hora_fin_utc": ts(dia, fin_hour, fin_minute, month=mes),
         "estado": estado,
         "motivo_cancelada": None,
         "version": version,
-        "actualizada_en_utc": ts(dia, 1, month=mes),
+        "actualizada_en_utc": actualizada_en_utc or ts(dia, 1, month=mes),
         "cambio_seq": cambio_seq,
     }
 
@@ -141,10 +143,13 @@ def write_batch(
     upper: int,
     total: int,
     zona: str = ZONA,
+    profesionales: list[dict[str, Any]] | None = None,
 ) -> tuple[Path, dict[str, Any], str]:
     directory = base / "raw" / batch_id
     directory.mkdir(parents=True, exist_ok=True)
     rows = dimension_rows(zona)
+    if profesionales is not None:
+        rows["profesionales"] = profesionales
     rows["citas"] = citas
 
     files: dict[str, Any] = {}

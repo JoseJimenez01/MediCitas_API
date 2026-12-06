@@ -63,7 +63,7 @@ El DAG `analytics/dags/medicitas_olap.py` encadena todas las fases (con `max_act
 |---|---|---|
 | Extracción incremental y corte consistente | Implementada | `analytics/pipelines/extract/extractor.py` |
 | Validación de integridad del lote (SHA-256, esquema, conteos) | Implementada | `analytics/pipelines/extract/state.py` |
-| Transformación dimensional y reglas de negocio | Implementada como funciones | `analytics/pipelines/transform/model.py` |
+| Transformación dimensional y SCD tipo 2 (`dim_profesional`) | Implementada | `analytics/pipelines/transform/model.py` |
 | Publicación atómica y recuperación | Implementada | `analytics/pipelines/load/publish.py`, `load/publication.py` |
 | Orquestación extract → validate → transform → publish → verify | Implementada | `analytics/dags/medicitas_olap.py` |
 | Dashboard y fórmulas | Implementados | `analytics/superset/dashboards/`, `analytics/sql/indicadores.sql` |
