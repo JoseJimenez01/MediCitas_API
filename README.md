@@ -337,7 +337,6 @@ Definidos en `analytics/pipelines/extract/schemas.py`.
 │   │   └── unit/                           # contratos, Spark, DAG, SCD2, benchmark y conjunto de control
 │   ├── thrift/                             # gate de publicación + arranque del Thrift Server
 │   ├── warehouse/                          # tablas gestionadas de Hive y rechazos (generado)
-│   └── README.md                           # arquitectura, comandos y estado del pipeline
 ├── db/
 │   └── init/
 │       └── 01-keycloak-db.sql              # base exclusiva de Keycloak (1er arranque del volumen)
