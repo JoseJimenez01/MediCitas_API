@@ -10,7 +10,7 @@ docker compose --profile olap run --build --rm olap-extractor --mode initial --b
 docker compose --profile olap run --rm warehouse --batch historico-01
 ```
 
-La inicialización de Superset —incluyendo migraciones, usuario evaluador `admin`, importación del dashboard `tablero-superset.zip`, cuentas/roles restringidos por clínica (`clinica1`..`clinica6`) y reglas RLS— se ejecuta automáticamente al arrancar el contenedor `superset` mediante `analytics/images/superset/entrypoint.sh` y `analytics/superset/bootstrap_superset.py`. Si necesitas re-importar manualmente tras editar el zip:
+La inicialización de Superset —incluyendo migraciones, usuario evaluador `admin`, importación del dashboard `tablero-superset.zip`, cuentas/roles restringidos por clínica (`clinica1`..`clinica6`) y reglas RLS— se ejecuta automáticamente al arrancar el contenedor `superset` mediante `analytics/images/superset/entrypoint.sh` y `analytics/superset/bootstrap_superset.py`. El import del dashboard no es fatal: `bootstrap_superset.py` lo reimporta y reintenta hasta que el esquema `medicitas_olap` existe, por lo que Superset puede arrancar antes que la primera carga del DAG. `scripts/test.sh` carga el warehouse antes de esperar a Superset para evitar bloqueos mutuos. Si necesitas re-importar manualmente tras editar el zip:
 
 ```sh
 docker compose exec -T superset superset import-dashboards -p /opt/medicitas/superset/dashboards/tablero-superset.zip -u admin

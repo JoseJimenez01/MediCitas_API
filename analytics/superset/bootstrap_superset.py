@@ -1,7 +1,8 @@
 """Aprovisionamiento idempotente de seguridad y RLS en Apache Superset (E2-10 / E2-11).
 
 Se ejecuta automáticamente en el arranque del contenedor ``superset`` después de
-``superset init`` y ``superset import-dashboards``. Configura:
+``superset init``. Reimporta el dashboard y reintenta hasta que el esquema
+``medicitas_olap`` exista (el warehouse puede cargarse después). Configura:
 
 1. Un rol restringido de mínimo privilegio ``Clinica_<id>`` por cada clínica en
    ``SUPERSET_CLINIC_IDS`` (por defecto ``1,2,3,4,5,6``):
@@ -22,10 +23,17 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
 import sys
+import time
 
 ALLOWED_DATASETS = ("v_citas", "v_ultima_carga")
 DASHBOARD_SLUG = "medicitas-olap"
+DASHBOARD_ZIP = "/opt/medicitas/superset/dashboards/tablero-superset.zip"
+BOOTSTRAP_RETRIES = int(os.environ.get("SUPERSET_BOOTSTRAP_RETRIES", "60"))
+BOOTSTRAP_RETRY_DELAY = float(
+    os.environ.get("SUPERSET_BOOTSTRAP_RETRY_DELAY_SECONDS", "5")
+)
 DIMENSION_LABELS = {
     "clinica": ("clinica_etiqueta", "Clínica"),
     "profesional": ("profesional_etiqueta", "Profesional"),
@@ -231,9 +239,45 @@ def bootstrap() -> None:
         )
 
 
+def _import_dashboard() -> None:
+    """Reimporta el dashboard; no es fatal si el warehouse aún no existe."""
+    result = subprocess.run(
+        ["superset", "import-dashboards", "-p", DASHBOARD_ZIP, "-u", "admin"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if result.returncode != 0:
+        detail = (result.stderr or result.stdout).strip().splitlines()
+        print(
+            "[bootstrap_superset] import diferido: "
+            + (detail[-1] if detail else "esquema medicitas_olap no disponible"),
+            file=sys.stderr,
+        )
+
+
+def bootstrap_with_retry() -> None:
+    """Espera a que el warehouse exista y deja el dashboard aprovisionado."""
+    last_error: Exception | None = None
+    for attempt in range(1, BOOTSTRAP_RETRIES + 1):
+        _import_dashboard()
+        try:
+            bootstrap()
+            return
+        except Exception as exc:  # pragma: no cover - se reintenta en arranque
+            last_error = exc
+            print(
+                f"[bootstrap_superset] intento {attempt}/{BOOTSTRAP_RETRIES}: {exc}",
+                file=sys.stderr,
+            )
+            if attempt < BOOTSTRAP_RETRIES:
+                time.sleep(BOOTSTRAP_RETRY_DELAY)
+    raise last_error if last_error else RuntimeError("No se pudo aprovisionar Superset")
+
+
 if __name__ == "__main__":
     try:
-        bootstrap()
+        bootstrap_with_retry()
     except Exception as exc:  # pragma: no cover - diagnóstico en arranque
         print(f"[bootstrap_superset] ERROR: {exc}", file=sys.stderr)
         raise

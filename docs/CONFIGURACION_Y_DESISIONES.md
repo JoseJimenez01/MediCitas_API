@@ -24,6 +24,7 @@ La imagen y el código **no contienen secretos**. Todo se inyecta por entorno us
 | `TAG_SPARK` / `TAG_HIVE` / `TAG_SUPERSET` / `TAG_AIRFLOW` | Versiones compatibles del stack analítico | `3.5.10` / `3.1.3` / `4.1.1` / `3.4.0` |
 | `SUPERSET_SECRET_KEY` / `SUPERSET_ADMIN_PASSWORD` / `SUPERSET_PORT` | Firma de sesiones, admin de Superset y puerto HTTP | — / `admin` / `8088` |
 | `SUPERSET_CLINIC_PASSWORD` / `SUPERSET_CLINIC_IDS` | Contraseña e IDs de las cuentas restringidas por clínica (`clinica1`..`clinica6`) | `MediCitasOlap123!` / `1,2,3,4,5,6` |
+| `SUPERSET_BOOTSTRAP_RETRIES` / `SUPERSET_BOOTSTRAP_RETRY_DELAY_SECONDS` | Reintentos del bootstrap mientras el esquema `medicitas_olap` aún no existe | `60` / `5` |
 | `SPARK_MASTER_UI_PORT` / `SPARK_THRIFT_PORT` | UI de Spark y puerto HiveServer2 del Thrift Server | `8082` / `10000` |
 | `AIRFLOW_PORT` / `AIRFLOW_ADMIN_USER` / `AIRFLOW_ADMIN_PASSWORD` | UI de Airflow y credenciales del admin (SimpleAuthManager) | `8085` / `admin` / `admin` |
 | `MEDICITAS_CONTROL` | Directorio compartido para locks (`pipeline.lock`, `queries.lock`) y `publishing.json` | `/opt/medicitas/control` |
