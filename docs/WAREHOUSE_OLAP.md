@@ -10,7 +10,7 @@ docker compose --profile olap run --build --rm olap-extractor --mode initial --b
 docker compose --profile olap run --rm warehouse --batch historico-01
 ```
 
-La inicialización de Superset —incluyendo migraciones, usuario evaluador `admin`, importación del dashboard `tablero-superset.zip`, cuentas/roles restringidos por clínica (`clinica1`..`clinica6`) y reglas RLS— se ejecuta automáticamente al arrancar el contenedor `superset` mediante `analytics/images/superset/entrypoint.sh` y `analytics/superset/bootstrap_superset.py`. El import del dashboard no es fatal: `bootstrap_superset.py` lo reimporta y reintenta hasta que el esquema `medicitas_olap` existe, por lo que Superset puede arrancar antes que la primera carga del DAG. `scripts/test.sh` carga el warehouse antes de esperar a Superset para evitar bloqueos mutuos. Si necesitas re-importar manualmente tras editar el zip:
+La inicialización de Superset —incluyendo migraciones, usuario evaluador `admin`, importación del dashboard `tablero-superset.zip`, cuentas/roles restringidos por clínica (`clinica1`..`clinica6`) y reglas RLS— se ejecuta automáticamente al arrancar el contenedor `superset` mediante `analytics/images/superset/entrypoint.sh` y `analytics/superset/bootstrap_superset.py`. El import del dashboard no es fatal: `bootstrap_superset.py` se ejecuta **en segundo plano**, reimporta el dashboard y reintenta hasta que el esquema `medicitas_olap` existe. Superset sirve `/health` desde el primer arranque y aplica roles, RLS y RBAC solos en cuanto se carga el primer lote; por eso `docker compose up -d --build` deja la pila operativa sin pasos manuales. `scripts/test.sh` carga el warehouse antes de ejecutar los tests que dependen del dashboard. Si necesitas re-importar manualmente tras editar el zip:
 
 ```sh
 docker compose exec -T superset superset import-dashboards -p /opt/medicitas/superset/dashboards/tablero-superset.zip -u admin
@@ -46,6 +46,8 @@ viven en `analytics/warehouse`, montado como `/opt/warehouse`.
 | Fecha | `YYYYMMDD` | Fecha local, año, mes y día. El hecho la referencia para creación y atención. |
 
 Spark verifica hashes, columnas, conteos, claves únicas, campos obligatorios y referencias antes de publicar. Las filas que incumplen una regla se escriben en `/opt/warehouse/rejects/<lote>/` con `regla`, `motivo_rechazo`, `entidad`, `batch_id` y marca de tiempo; el pipeline continúa con las válidas y reporta `leídos/válidos/rechazados` en las métricas. Las dimensiones pequeñas mantienen sus claves al refrescar los atributos disponibles; en `dim_profesional` la reconstrucción completa preserva todas las versiones históricas cerradas y sus claves sustitutas. Las tablas y vistas se consultan por nombre desde una sesión nueva gracias al catálogo Hive.
+
+**Política para dimensiones aún no disponibles:** si en el corte una cita referencia una clínica, profesional o servicio que no existe en el lote, no se inventa una clave sustituta ni se publica un hecho huérfano. La fila se envía a cuarentena con la regla `fk_clinica`, `fk_profesional` o `fk_servicio` y podrá reprocesarse en un lote posterior cuando la dimensión aparezca. Si un profesional cambia de especialidad, se cierra la versión vigente y se abre una nueva; si solo cambia el estado de una cita, esta conserva su `profesional_sk` histórico.
 
 ### Dimensión histórica `dim_profesional` (SCD tipo 2)
 

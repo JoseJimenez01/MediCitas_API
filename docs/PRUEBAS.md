@@ -90,5 +90,8 @@ El proyecto alcanza **192 pruebas automatizadas verificadas en verde** (**33** d
 | **E2-10/11** | Sin PII, aprovisionamiento automático de Superset, roles mínimos `Clinica_1`..`Clinica_6`, RLS, `DASHBOARD_RBAC`, `NullCache` y pruebas `CA7` | `test_superset_security_unit.py` (31), `test_superset_isolation_ca7.py` (12 contra Superset activo) |
 | **E2-12** | Generador parametrizable (volumen/semilla), benchmark ≥3 corridas alternadas, equivalencia y `EXPLAIN FORMATTED` | `test_benchmark_e2_12.py` (2), `docs/RENDIMIENTO_OLAP.md` |
 | **R7 (SCD2)** | Versiones sin solapes en `dim_profesional`, asociación histórica por `creada_utc`, idempotencia, cambios de estado, frontera `[desde, hasta)` y clock skew | `test_scd2_profesional.py` (8), `test_control_dataset_ca3_to_ca6.py` |
+| **CA1 (persistencia)** | Arranque limpio, carga inicial y supervivencia de tablas Hive y del dashboard tras reiniciar metastore, Thrift Server y Superset | `./scripts/verify-persistence.sh`: asegura el stack, carga si falta, reinicia en orden y compara el `COUNT(*)` de `v_citas` y el slug `medicitas-olap` en la metadata de Superset |
+
+La prueba automática de CA1 se ejecutó correctamente con **60 286 citas** antes y después del reinicio; el reinicio debe hacerse en orden metastore → Thrift → Superset para evitar una carrera de conexión al metastore.
 
 Recorrido completo: `./scripts/olap-e2e.sh` (advierte: modifica el OLTP de prueba).

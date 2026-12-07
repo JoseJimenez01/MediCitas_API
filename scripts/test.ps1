@@ -10,9 +10,12 @@ docker compose up -d --wait bd auth api airflow spark-thrift-server
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 Write-Host "=== 2. Asegurando carga inicial del warehouse OLAP ==="
+$oldPreference = $ErrorActionPreference
+$ErrorActionPreference = 'Continue'
 docker compose exec -T spark-thrift-server /opt/spark/bin/beeline `
   -u jdbc:hive2://localhost:10000/medicitas_olap -n hive `
   -e "SELECT COUNT(*) FROM medicitas_olap.v_citas;" *> $null
+$ErrorActionPreference = $oldPreference
 if ($LASTEXITCODE -ne 0) {
   docker compose exec -T airflow airflow dags test medicitas_olap
   if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

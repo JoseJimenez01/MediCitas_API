@@ -136,6 +136,9 @@ docker compose exec -T airflow python -m benchmark.run_benchmark \
 # Rechazos y métricas
 docker compose exec -T airflow ls -R /opt/warehouse/rejects
 tail -n 5 analytics/metrics/dag_runs.jsonl
+
+# Persistencia tras reinicio (CA1 / E2-11)
+./scripts/verify-persistence.sh
 ```
 
 La matriz completa requisito–prueba–evidencia está en [`docs/INFORME_PRUEBAS.md`](INFORME_PRUEBAS.md) y [`docs/PRUEBAS.md`](PRUEBAS.md).

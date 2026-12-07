@@ -30,7 +30,9 @@ import time
 ALLOWED_DATASETS = ("v_citas", "v_ultima_carga")
 DASHBOARD_SLUG = "medicitas-olap"
 DASHBOARD_ZIP = "/opt/medicitas/superset/dashboards/tablero-superset.zip"
-BOOTSTRAP_RETRIES = int(os.environ.get("SUPERSET_BOOTSTRAP_RETRIES", "60"))
+# 0 = reintentar sin limite. Es un proceso de segundo plano: solo debe dejar de
+# reintentar cuando el warehouse exista y el aprovisionamiento termine.
+BOOTSTRAP_RETRIES = int(os.environ.get("SUPERSET_BOOTSTRAP_RETRIES", "0"))
 BOOTSTRAP_RETRY_DELAY = float(
     os.environ.get("SUPERSET_BOOTSTRAP_RETRY_DELAY_SECONDS", "5")
 )
@@ -256,23 +258,40 @@ def _import_dashboard() -> None:
         )
 
 
+def _validate_env() -> None:
+    """Errores de configuración: fallan rápido, no se reintentan."""
+    if not os.environ.get("SUPERSET_CLINIC_PASSWORD"):
+        raise RuntimeError("Falta la variable de entorno SUPERSET_CLINIC_PASSWORD")
+    _parse_clinic_ids(os.environ.get("SUPERSET_CLINIC_IDS", "1,2,3,4,5,6"))
+
+
 def bootstrap_with_retry() -> None:
-    """Espera a que el warehouse exista y deja el dashboard aprovisionado."""
-    last_error: Exception | None = None
-    for attempt in range(1, BOOTSTRAP_RETRIES + 1):
+    """Espera en segundo plano a que exista el warehouse y aprovisiona Superset.
+
+    Los errores de configuración se lanzan de inmediato; los errores por falta de
+    datos (dashboard/datasets) se reintentan hasta que la carga inicial del DAG
+    crea el esquema ``medicitas_olap``.
+    """
+    _validate_env()
+    attempt = 0
+    while True:
+        attempt += 1
         _import_dashboard()
         try:
             bootstrap()
+            print("[bootstrap_superset] aprovisionamiento completado", flush=True)
             return
         except Exception as exc:  # pragma: no cover - se reintenta en arranque
-            last_error = exc
             print(
-                f"[bootstrap_superset] intento {attempt}/{BOOTSTRAP_RETRIES}: {exc}",
+                f"[bootstrap_superset] intento {attempt}"
+                + (f"/{BOOTSTRAP_RETRIES}" if BOOTSTRAP_RETRIES else "")
+                + f" diferido: {exc}",
                 file=sys.stderr,
+                flush=True,
             )
-            if attempt < BOOTSTRAP_RETRIES:
-                time.sleep(BOOTSTRAP_RETRY_DELAY)
-    raise last_error if last_error else RuntimeError("No se pudo aprovisionar Superset")
+            if BOOTSTRAP_RETRIES and attempt >= BOOTSTRAP_RETRIES:
+                raise
+            time.sleep(BOOTSTRAP_RETRY_DELAY)
 
 
 if __name__ == "__main__":

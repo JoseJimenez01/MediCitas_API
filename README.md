@@ -275,6 +275,7 @@ Definidos en `analytics/pipelines/extract/schemas.py`.
 
 - **Validación previa:** hashes, esquemas, conteos, nulos, claves duplicadas y foreign keys antes de publicar.
 - **Filas rechazadas:** se conservan en `/opt/warehouse/rejects/<lote>/` con regla y motivo.
+- **Dimensiones no disponibles:** una cita cuya clínica, profesional o servicio no exista en el corte se cuarentena con la regla `fk_*`; no se inventa una clave sustituta ni se publica un hecho huérfano.
 - **Registro por ejecución:** cantidades leídas, válidas, rechazadas y aplicadas.
 - **`publishing.json`:** progreso por partición.
 - **`queries.lock`:** bloquea lecturas nuevas mientras se cambian ubicaciones.
@@ -390,6 +391,7 @@ Definidos en `analytics/pipelines/extract/schemas.py`.
 │   ├── k8s-test.ps1 / k8s-test.sh            # pruebas en Kubernetes
 │   ├── k8s-up.ps1 / k8s-up.sh                # levantar el clúster kind
 │   ├── olap-e2e.ps1 / olap-e2e.sh            # recorrido completo OLTP → OLAP → Superset
+│   ├── verify-persistence.ps1 / .sh          # CA1: tablas y dashboard tras reiniciar
 │   └── test.ps1 / test.sh                   # suite completa (33 C# + 159 OLAP)
 ├── .dockerignore                           # excluye de la imagen lo que no corresponde
 ├── .env.example                            # plantilla de configuración (versionada)

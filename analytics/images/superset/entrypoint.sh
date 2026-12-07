@@ -15,6 +15,9 @@ superset init
 superset import-dashboards \
   -p /opt/medicitas/superset/dashboards/tablero-superset.zip \
   -u admin || echo "[entrypoint] import del dashboard diferido a bootstrap_superset.py" >&2
-python /opt/medicitas/superset/bootstrap_superset.py
+# El aprovisionamiento que depende del warehouse se hace en segundo plano:
+# Superset queda sirviendo /health desde el primer arranque y los roles/RLS/dashboard
+# se aplican solos en cuanto la primera carga del DAG crea medicitas_olap.
+python /opt/medicitas/superset/bootstrap_superset.py &
 
 exec "$@"

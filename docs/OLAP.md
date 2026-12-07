@@ -114,6 +114,9 @@ docker compose exec -T airflow python -m benchmark.run_benchmark \
 # Rechazos y métricas
 docker compose exec -T airflow ls -R /opt/warehouse/rejects
 tail -n 5 analytics/metrics/dag_runs.jsonl
+
+# Persistencia tras reinicio (CA1)
+./scripts/verify-persistence.sh
 ```
 
 ## 6. Pruebas (**192 pruebas automatizadas**: 33 Etapa 1 + 159 Etapa 2)
