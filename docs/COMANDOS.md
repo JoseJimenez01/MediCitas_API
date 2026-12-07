@@ -74,72 +74,36 @@ También se incluye el script reproducible [`scripts/demo-ciclo-cita.sh`](../scr
 
 ---
 
-## 3. Pruebas (unitarias + integración — **192 pruebas totales**)
+## 3. Pruebas de la Etapa 1
 
-### Ejecución unificada (Etapa 1 + Etapa 2)
+Las **192 pruebas** del proyecto (33 de Etapa 1 y 159 de Etapa 2) se ejecutan con `./scripts/test.sh` o `powershell -File scripts/test.ps1`. La suite OLAP, su trazabilidad y la matriz de criterios están en [`docs/INFORME_PRUEBAS.md`](INFORME_PRUEBAS.md); esta sección recoge únicamente los comandos de la Etapa 1.
 
-Con `.env` preparado, correr **todas las 192 pruebas** (`33` Etapa 1 C# + `159` Etapa 2 OLAP) con un solo comando:
+### Ejecución unificada y imagen autocontenida
 
 ```bash
 ./scripts/test.sh
 # En Windows PowerShell:
 powershell -File scripts/test.ps1
-```
 
-### Imágenes autocontenidas (`--network host`, con el stack ya levantado)
-
-```bash
-# Etapa 1: 33 pruebas C# xUnit (unitarias + integración)
+# Imagen autocontenida con --network host y el stack ya levantado
 docker build --target tests -t medicitas-tests . && docker run --rm --network host medicitas-tests
-
-# Etapa 2: 159 pruebas OLAP unificadas en un solo pytest (extracción, Spark, DAG, SCD2, control, benchmark y CA7 Superset)
-docker build -f analytics/images/airflow/Dockerfile --target olap-tests -t medicitas-olap-tests . \
-  && docker run --rm --network host medicitas-olap-tests
 ```
 
-O vía Docker Compose:
-
-```bash
-docker compose -f docker-compose.yml -f docker-compose.tests.yml --profile tests run --build --rm tests
-docker compose -f docker-compose.yml -f docker-compose.tests.yml --profile tests run --build --rm olap-tests
-```
-
-Con el SDK de .NET 8 instalado localmente (solo Etapa 1):
+Con el SDK de .NET 8 instalado localmente:
 
 ```bash
 dotnet test Project_MediCitas_API.Tests/Project_MediCitas_API.Tests.csproj
 ```
 
-**Solo unitarias de Etapa 1** (sin requerir contenedores activos):
+**Solo unitarias** (sin requerir contenedores activos):
 
 ```bash
 docker run --rm --network host medicitas-tests --filter "FullyQualifiedName~Unit"
 ```
 
-### Operación del pipeline OLAP y benchmark
+### Comandos de la Etapa 2
 
-```bash
-# Recorrido operativo completo E2E (modifica el OLTP de prueba)
-./scripts/olap-e2e.sh
-
-# DAG manual: carga automática o reproceso de un lote/periodo
-docker compose exec -T airflow airflow dags test medicitas_olap
-docker compose exec -T airflow airflow dags test medicitas_olap 2026-12-05T00:00:00 \
-  --conf '{"batch_id":"historico-01","periodo_desde":"2026-01-01","periodo_hasta":"2027-01-01"}'
-
-# Benchmark reproducible E2-12 (600 000 citas, semilla 20261205, 5 corridas alternadas)
-docker compose exec -T airflow python -m benchmark.run_benchmark \
-  --rows 600000 --seed 20261205 --clinics 4 --months 12 --runs 5 --warmup 2 \
-  --output-json /opt/medicitas/benchmark/results_e2_12.json \
-  --output-md /opt/medicitas/benchmark/RENDIMIENTO_OLAP.md
-
-# Rechazos y métricas
-docker compose exec -T airflow ls -R /opt/warehouse/rejects
-tail -n 5 analytics/metrics/dag_runs.jsonl
-
-# Persistencia tras reinicio (CA1 / E2-11)
-./scripts/verify-persistence.sh
-```
+Los comandos de operación del pipeline OLAP (DAG, CLI, Beeline, benchmark, métricas y persistencia) están en [`docs/OLAP.md`](OLAP.md#14-ejecución-local-y-reproducibilidad-e2-11); los comandos de pruebas OLAP están en [`docs/INFORME_PRUEBAS.md`](INFORME_PRUEBAS.md#2-cómo-ejecutar-las-pruebas).
 
 La matriz completa requisito–prueba–evidencia está en [`docs/INFORME_PRUEBAS.md`](INFORME_PRUEBAS.md).
 

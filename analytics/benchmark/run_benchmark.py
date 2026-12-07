@@ -14,7 +14,7 @@ mismo warehouse Parquet particionado por ``mes_atencion`` bajo condiciones const
 Ejecuta calentamiento descartado, al menos 3 corridas alternadas por variante
 (por defecto 5), verifica equivalencia exacta fila a fila, captura los planes
 ``EXPLAIN FORMATTED`` y genera ``analytics/benchmark/results_e2_12.json`` junto con
-``docs/RENDIMIENTO_OLAP.md``.
+sección 15 de ``docs/OLAP.md``.
 """
 
 from __future__ import annotations
@@ -373,7 +373,7 @@ Para cualquier intervalo semiabierto `[desde, hasta)` con `desde < hasta`, este 
     --rows {ds['rows']} --seed {ds['seed']} --clinics {ds['clinics']} \\
     --months {ds['months']} --runs {b['runs']} --warmup {len(report['warmup_ms']['baseline'])} \\
     --output-json /opt/medicitas/benchmark/results_e2_12.json \\
-    --output-md /opt/medicitas/benchmark/RENDIMIENTO_OLAP.md
+    --output-md /opt/medicitas/benchmark/optimizacion_e2_12.md
   ```
 - **Entorno medido** (constante para ambas variantes):
   - Sistema operativo: `{env['os']}`
