@@ -39,7 +39,7 @@ ordenan el arranque.
 
 **Versiones fijadas y recursos medidos de referencia:** PostgreSQL `16-alpine`, Redis `7.4-alpine`, Keycloak `26.0.8`, .NET `8.0`, Spark `3.5.10`, Hive Metastore `3.1.3`, Apache Superset `4.1.1` y Apache Airflow `3.4.0`. Validado en host Linux con `16 vCPU` y `15.32 GiB` de RAM (Spark local con `local[2]`).
 
-Documentación complementaria: [`docs/COMANDOS.md`](docs/COMANDOS.md) (comandos), [`docs/INFORME_PRUEBAS.md`](docs/INFORME_PRUEBAS.md) (trazabilidad Etapa 1 y Etapa 2), [`docs/CONFIGURACION_Y_DESISIONES.md`](docs/CONFIGURACION_Y_DESISIONES.md) (configuración y decisiones), [`docs/DISENO.md`](docs/DISENO.md) (diseño de la base de datos), [`docs/ANALITICA.md`](docs/ANALITICA.md), [`docs/OLAP.md`](docs/OLAP.md), [`docs/EXTRACCION_OLAP.md`](docs/EXTRACCION_OLAP.md), [`docs/WAREHOUSE_OLAP.md`](docs/WAREHOUSE_OLAP.md) y [`docs/RENDIMIENTO_OLAP.md`](docs/RENDIMIENTO_OLAP.md) (stack analítico y optimización medida).
+Documentación complementaria: [`docs/COMANDOS.md`](docs/COMANDOS.md) (comandos), [`docs/INFORME_PRUEBAS.md`](docs/INFORME_PRUEBAS.md) (trazabilidad Etapa 1 y Etapa 2), [`docs/CONFIGURACION_Y_DESISIONES.md`](docs/CONFIGURACION_Y_DESISIONES.md) (configuración y decisiones), [`docs/DISENO.md`](docs/DISENO.md) (diseño de la base de datos), [`docs/ANALITICA.md`](docs/ANALITICA.md), [`docs/OLAP.md`](docs/OLAP.md), [`docs/EXTRACCION_OLAP.md`](docs/EXTRACCION_OLAP.md), [`docs/WAREHOUSE_OLAP.md`](docs/WAREHOUSE_OLAP.md), [`docs/projectArchtitecture.md`](docs/projectArchtitecture.md) (diagrama OLTP ↔ OLAP) y [`docs/RENDIMIENTO_OLAP.md`](docs/RENDIMIENTO_OLAP.md) (stack analítico y optimización medida).
 
 ---
 
@@ -319,24 +319,32 @@ Definidos en `analytics/pipelines/extract/schemas.py`.
 ├── analytics/                              # único lugar del stack analítico (antes olap/ + e2-07-09/)
 │   ├── benchmark/                          # generador sintético y benchmark reproducible E2-12
 │   ├── dags/                               # DAG medicitas_olap (montado en /opt/airflow/dags)
-│   ├── images/                             # Dockerfiles de Airflow (target olap-tests), Superset y extractor
+│   ├── images/                             # Dockerfiles: Airflow (target olap-tests), Superset y extractor
 │   ├── metastore/                          # catálogo Derby embebido (generado, no versionar)
-│   ├── metrics/                            # métricas JSONL de ejecuciones del DAG
-│   ├── pipelines/                          # fases del pipeline OLAP
-│   │   ├── cli/                            # puntos de entrada manuales y recuperación
+│   ├── metrics/                            # observabilidad del DAG
+│   │   └── dag_runs.jsonl                  # una línea por ejecución (conteos, tiempos, indicadores)
+│   ├── pipelines/                          # fases del pipeline OLAP y núcleo compartido
+│   │   ├── config.py                       # rutas y constantes compartidas
+│   │   ├── observability.py                # escritura/lectura del JSONL de ejecuciones
+│   │   ├── spark.py                        # sesión Spark compartida por el DAG
+│   │   ├── requirements.txt                # dependencias de ejecución (psycopg, pyarrow)
+│   │   ├── cli/                            # punto de entrada manual de publicación
 │   │   ├── extract/                        # extracción incremental (E2-1 a E2-3)
-│   │   ├── load/                           # publicación atómica y bloqueos
-│   │   ├── transform/                      # modelo dimensional, SCD tipo 2 y cuarentena
-│   │   └── validate/                       # validación de manifiestos y ventanas (sin Spark)
+│   │   ├── load/                           # publicación atómica, journal y bloqueos
+│   │   ├── transform/                      # modelo dimensional, SCD2, rechazos y generación
+│   │   └── validate/                       # validación pura de manifiestos y ventanas (sin Spark)
 │   ├── sql/                                # catálogo Hive (SCD2) e indicadores (poda por mes_atencion)
-│   ├── superset/                           # superset_config.py, bootstrap_superset.py (RLS) y dashboard
+│   ├── superset/                           # configuración, bootstrap RLS/RBAC y dashboard
 │   ├── tests/                              # 159 pruebas OLAP (unitarias, Spark, control y CA7 Superset)
+│   │   └── unit/                           # contratos, Spark, DAG, SCD2, benchmark y conjunto de control
 │   ├── thrift/                             # gate de publicación + arranque del Thrift Server
-│   ├── warehouse/                          # tablas gestionadas de Hive (generado, no versionar)
+│   ├── warehouse/                          # tablas gestionadas de Hive y rechazos (generado)
 │   └── README.md                           # arquitectura, comandos y estado del pipeline
 ├── db/
 │   └── init/
 │       └── 01-keycloak-db.sql              # base exclusiva de Keycloak (1er arranque del volumen)
+├── diagramas/                              # dibujo editable del proyecto
+│   └── etapa2-arquitectura.excalidraw      # vista general OLTP ↔ OLAP en Excalidraw
 ├── docs/
 │   ├── imgs/                               # diagrama de la base de datos
 │   ├── ANALITICA.md                        # stack analítico: Spark, Hive, Superset y Airflow
@@ -376,6 +384,13 @@ Definidos en `analytics/pipelines/extract/schemas.py`.
 │   │   └── MedicalSecurityTests.cs
 │   └── Project_MediCitas_API.Tests.csproj
 ├── scripts/                                # arranque, pruebas, demo y despliegue k8s/OLAP
+│   ├── api-entrypoint.sh                   # inicialización idempotente de la API
+│   ├── demo-ciclo-cita.sh                  # demo RF7–RF11 del ciclo de una cita
+│   ├── k8s-down.ps1 / k8s-down.sh            # bajar el clúster kind
+│   ├── k8s-test.ps1 / k8s-test.sh            # pruebas en Kubernetes
+│   ├── k8s-up.ps1 / k8s-up.sh                # levantar el clúster kind
+│   ├── olap-e2e.ps1 / olap-e2e.sh            # recorrido completo OLTP → OLAP → Superset
+│   └── test.ps1 / test.sh                   # suite completa (33 C# + 159 OLAP)
 ├── .dockerignore                           # excluye de la imagen lo que no corresponde
 ├── .env.example                            # plantilla de configuración (versionada)
 ├── .gitattributes                          # normalización de finales de línea
