@@ -316,50 +316,74 @@ Definidos en `analytics/pipelines/extract/schemas.py`.
 
 ```
 .
-├── Dockerfile
-├── docker-compose.yml
-├── .env.example               # plantilla de configuración (versionada)
-├── .dockerignore              # excluye de la imagen lo que no corresponde
-├── .gitignore                 # .env, bin/obj, etc. fuera del repositorio
-├── db/init/01-keycloak-db.sql # base exclusiva de Keycloak (1er arranque del volumen)
-├── analytics/                 # único lugar del stack analítico (antes olap/ + e2-07-09/)
-│   ├── README.md              # arquitectura, comandos y estado del pipeline
-│   ├── dags/                  # DAG medicitas_olap (montado en /opt/airflow/dags)
-│   ├── pipelines/             # fases del pipeline OLAP
-│   │   ├── extract/           # extracción incremental (E2-1 a E2-3)
-│   │   ├── validate/          # validación de manifiestos y ventanas (sin Spark)
-│   │   ├── transform/         # modelo dimensional, SCD tipo 2 y cuarentena
-│   │   ├── load/              # publicación atómica y bloqueos
-│   │   └── cli/               # puntos de entrada manuales y recuperación
-│   ├── benchmark/             # generador sintético y benchmark reproducible E2-12
-│   ├── images/                # Dockerfiles de Airflow (target olap-tests), Superset y extractor
-│   ├── sql/                   # catálogo Hive (SCD2) e indicadores (poda por mes_atencion)
-│   ├── superset/              # superset_config.py, bootstrap_superset.py (RLS) y dashboard
-│   ├── thrift/                # gate de publicación + arranque del Thrift Server
-│   ├── metrics/               # métricas JSONL de ejecuciones del DAG
-│   ├── tests/                 # 159 pruebas OLAP (unitarias, Spark, control y CA7 Superset)
-│   ├── metastore/             # catálogo Derby embebido (generado, no versionar)
-│   └── warehouse/             # tablas gestionadas de Hive (generado, no versionar)
-├── keycloak/realm-export.json # realm de Keycloak importado al arrancar
+├── analytics/                              # único lugar del stack analítico (antes olap/ + e2-07-09/)
+│   ├── benchmark/                          # generador sintético y benchmark reproducible E2-12
+│   ├── dags/                               # DAG medicitas_olap (montado en /opt/airflow/dags)
+│   ├── images/                             # Dockerfiles de Airflow (target olap-tests), Superset y extractor
+│   ├── metastore/                          # catálogo Derby embebido (generado, no versionar)
+│   ├── metrics/                            # métricas JSONL de ejecuciones del DAG
+│   ├── pipelines/                          # fases del pipeline OLAP
+│   │   ├── cli/                            # puntos de entrada manuales y recuperación
+│   │   ├── extract/                        # extracción incremental (E2-1 a E2-3)
+│   │   ├── load/                           # publicación atómica y bloqueos
+│   │   ├── transform/                      # modelo dimensional, SCD tipo 2 y cuarentena
+│   │   └── validate/                       # validación de manifiestos y ventanas (sin Spark)
+│   ├── sql/                                # catálogo Hive (SCD2) e indicadores (poda por mes_atencion)
+│   ├── superset/                           # superset_config.py, bootstrap_superset.py (RLS) y dashboard
+│   ├── tests/                              # 159 pruebas OLAP (unitarias, Spark, control y CA7 Superset)
+│   ├── thrift/                             # gate de publicación + arranque del Thrift Server
+│   ├── warehouse/                          # tablas gestionadas de Hive (generado, no versionar)
+│   └── README.md                           # arquitectura, comandos y estado del pipeline
+├── db/
+│   └── init/
+│       └── 01-keycloak-db.sql              # base exclusiva de Keycloak (1er arranque del volumen)
 ├── docs/
-│   ├── ANALITICA.md            # stack analítico: Spark, Hive, Superset y Airflow
-│   ├── COMANDOS.md             # arranque, verificación, pruebas, persistencia y apagado
-│   ├── CONFIGURACION_Y_DESISIONES.md  # entorno, autenticación y decisiones Docker/Compose
-│   ├── DISENO.md               # diseño del modelo, multi-tenancy, RLS, caché e índices
-│   ├── EXTRACCION_OLAP.md      # extracción, selección incremental y lotes recuperables
-│   ├── INFORME_PRUEBAS.md      # trazabilidad completa Etapa 1 + Etapa 2 y conjunto de control
-│   ├── OLAP.md                 # punto de entrada del pipeline analítico
-│   ├── PRUEBAS.md              # informe de pruebas automatizadas (192 pruebas)
-│   ├── RENDIMIENTO_OLAP.md     # informe de optimización medida (E2-12 / R6)
-│   ├── WAREHOUSE_OLAP.md       # modelo dimensional, SCD tipo 2, Superset y recuperación
-│   ├── medicitas.http          # colección de peticiones de la API
-│   └── imgs/                   # diagrama de la base de datos
-├── README.md
-├── Project_MediCitas_API/                     # servicio ASP.NET Core 8
-│   ├── Program.cs                             # config, auth JWT, /health, /ready, Redis
-│   ├── Auth/KeycloakClaimsTransformation.cs   # roles de Keycloak → ClaimTypes.Role
-│   └── MediCitas/                             # controladores, acceso a SP_*, caché Redis y SQL
-└── Project_MediCitas_API.Tests/               # pruebas unitarias y de integración
+│   ├── imgs/                               # diagrama de la base de datos
+│   ├── ANALITICA.md                        # stack analítico: Spark, Hive, Superset y Airflow
+│   ├── COMANDOS.md                         # arranque, verificación, pruebas, persistencia y apagado
+│   ├── CONFIGURACION_Y_DESISIONES.md       # entorno, autenticación y decisiones Docker/Compose
+│   ├── DISENO.md                           # diseño del modelo, multi-tenancy, RLS, caché e índices
+│   ├── EXTRACCION_OLAP.md                  # extracción, selección incremental y lotes recuperables
+│   ├── INFORME_PRUEBAS.md                  # trazabilidad completa Etapa 1 + Etapa 2 y conjunto de control
+│   ├── medicitas.http                      # colección de peticiones de la API
+│   ├── OLAP.md                             # punto de entrada del pipeline analítico
+│   ├── PRUEBAS.md                          # informe de pruebas automatizadas (192 pruebas)
+│   ├── RENDIMIENTO_OLAP.md                 # informe de optimización medida (E2-12 / R6)
+│   └── WAREHOUSE_OLAP.md                   # modelo dimensional, SCD tipo 2, Superset y recuperación
+├── k8s/
+│   ├── base/                               # manifiestos: namespace, BD, Redis, API y Keycloak
+│   ├── overlays/
+│   │   └── local/                          # clúster kind, NodePort y secrets.env.example
+│   └── tests/                              # Job de pruebas de integración
+├── keycloak/
+│   └── realm-export.json                   # realm de Keycloak importado al arrancar
+├── Project_MediCitas_API/                  # servicio ASP.NET Core 8
+│   ├── Auth/
+│   │   └── KeycloakClaimsTransformation.cs # roles de Keycloak → ClaimTypes.Role
+│   ├── MediCitas/                          # controladores, acceso a SP_*, caché Redis y SQL
+│   ├── Properties/                         # launchSettings.json
+│   ├── appsettings.Development.json
+│   ├── appsettings.json
+│   ├── Program.cs                          # config, auth JWT, /health, /ready, Redis
+│   ├── Project_MediCitas_API.csproj
+│   └── Project_MediCitas_API.sln
+├── Project_MediCitas_API.Tests/            # pruebas unitarias y de integración
+│   ├── Integration/
+│   │   └── MedicalIntegrationTests.cs
+│   ├── Unit/
+│   │   ├── KeycloakDirectoryTests.cs
+│   │   └── MedicalSecurityTests.cs
+│   └── Project_MediCitas_API.Tests.csproj
+├── scripts/                                # arranque, pruebas, demo y despliegue k8s/OLAP
+├── .dockerignore                           # excluye de la imagen lo que no corresponde
+├── .env.example                            # plantilla de configuración (versionada)
+├── .gitattributes                          # normalización de finales de línea
+├── .gitignore                              # .env, bin/obj, etc. fuera del repositorio
+├── AGENTS.md                               # convenciones y comandos del repositorio
+├── docker-compose.tests.yml                # configuración del perfil de pruebas
+├── docker-compose.yml                      # orquestación del stack
+├── Dockerfile                              # imagen de la API y etapa tests
+└── README.md
 ```
 
 ---
