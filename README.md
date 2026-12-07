@@ -232,56 +232,83 @@ Definidos en `analytics/pipelines/extract/schemas.py`.
 
 ### 3.3. Modelo dimensional, SCD tipo 2 y su diccionario
 
-`fact_cita` más `dim_clinica`, `dim_profesional` (SCD tipo 2 con clave sustituta `P:<clinica>:<prof>:v<version_dim>`, intervalos semiabiertos `[vigente_desde, vigente_hasta)` sin solapes, asociación histórica por `creada_utc` y límite de correcciones retroactivas documentado), `dim_servicio` y `dim_fecha`, con vistas `v_citas` y `v_ultima_carga`. Diccionario completo en [`docs/WAREHOUSE_OLAP.md`](docs/WAREHOUSE_OLAP.md#modelo-dimensional).
+- **Tabla de hechos:** `fact_cita`.
+- **Dimensiones:** `dim_clinica`, `dim_profesional`, `dim_servicio` y `dim_fecha`.
+- **`dim_profesional` (SCD tipo 2):**
+  - Clave sustituta: `P:<clinica>:<prof>:v<version_dim>`.
+  - Intervalos semiabiertos `[vigente_desde, vigente_hasta)` sin solapes.
+  - Asociación histórica por `creada_utc`, con límite de correcciones retroactivas documentado.
+- **Vistas:** `v_citas` y `v_ultima_carga`.
+- **Diccionario completo:** [`docs/WAREHOUSE_OLAP.md`](docs/WAREHOUSE_OLAP.md#modelo-dimensional).
 
 ### 3.4. Descripción del DAG
 
-Airflow 3.4 en modo `standalone` con `analytics/dags` montado como `/opt/airflow/dags`.
-El DAG `medicitas_olap` tiene cinco tareas (`extraer`, `validar`, `transformar_spark`,
-`cargar` y `verificar`) con reintentos, parámetros por `conf` (`batch_id`, `modo` y
-periodo), programación `@hourly`, `catchup=False` y `max_active_runs=1` para no
-competir por `olap_data`. Cada ejecución registra conteos, tiempos, indicadores y
-estado en `analytics/metrics/dag_runs.jsonl`.
+- **Motor:** Airflow 3.4 en modo `standalone`, con `analytics/dags` montado como `/opt/airflow/dags`.
+- **Tareas (5):** `extraer`, `validar`, `transformar_spark`, `cargar` y `verificar`, con reintentos.
+- **Parámetros por `conf`:** `batch_id`, `modo` y periodo.
+- **Programación:** `@hourly`, con `catchup=False` y `max_active_runs=1` para no competir por `olap_data`.
+- **Registro por ejecución:** conteos, tiempos, indicadores y estado en `analytics/metrics/dag_runs.jsonl`.
 
 ### 3.5. Fórmulas de indicadores
 
-Citas por estado y periodo; ausentismo `100 × ausentes / (atendidas + ausentes)`;
-cancelación `100 × canceladas / (reservadas + atendidas + ausentes + canceladas)`;
-anticipación en horas. SQL en `analytics/sql/indicadores.sql`.
+- **Citas por estado y periodo.**
+- **Ausentismo:** `100 × ausentes / (atendidas + ausentes)`.
+- **Cancelación:** `100 × canceladas / (reservadas + atendidas + ausentes + canceladas)`.
+- **Anticipación:** en horas.
+- **SQL:** `analytics/sql/indicadores.sql`.
 
 ### 3.6. Justificación de las decisiones
 
-Metastore Derby embebido (sin segundo PostgreSQL), metadatos de Superset en SQLite,
-Spark 3.5.10 como único motor de consulta, y gate de Thrift + configuración de
-Superset integrados en el Compose base. La API ya no depende de los servicios
-analíticos. Detalles en [`docs/ANALITICA.md`](docs/ANALITICA.md).
+- Metastore Derby embebido (sin segundo PostgreSQL).
+- Metadatos de Superset en SQLite.
+- Spark 3.5.10 como único motor de consulta.
+- Gate de Thrift y configuración de Superset integrados en el Compose base.
+- La API ya no depende de los servicios analíticos.
+- Detalles en [`docs/ANALITICA.md`](docs/ANALITICA.md).
 
 ### 3.7. Particionamiento y ubicaciones Parquet
 
-`fact_cita` se particiona por `mes_atencion` (calendario local de la clínica). Cada
-publicación escribe una generación nueva en `analytics/warehouse/` (`/opt/warehouse`)
-y cambia la ubicación de la tabla en el catálogo.
+- **Partición:** `fact_cita` por `mes_atencion` (calendario local de la clínica).
+- **Publicación:** cada generación nueva se escribe en `analytics/warehouse/` (`/opt/warehouse`) y cambia la ubicación de la tabla en el catálogo.
 
 ### 3.8. Validaciones de integridad y protocolo de publicación y recuperación
 
-Se verifican hashes, esquemas, conteos, nulos, claves duplicadas y foreign keys antes
-de publicar. Las filas rechazadas se conservan en `/opt/warehouse/rejects/<lote>/` con
-regla y motivo, y las cantidades leídas/válidas/rechazadas/aplicadas se registran por
-ejecución. `publishing.json` registra el progreso por partición; `queries.lock`
-bloquea lecturas nuevas mientras se cambian ubicaciones y `--recover` reanuda una
-publicación interrumpida.
+- **Validación previa:** hashes, esquemas, conteos, nulos, claves duplicadas y foreign keys antes de publicar.
+- **Filas rechazadas:** se conservan en `/opt/warehouse/rejects/<lote>/` con regla y motivo.
+- **Registro por ejecución:** cantidades leídas, válidas, rechazadas y aplicadas.
+- **`publishing.json`:** progreso por partición.
+- **`queries.lock`:** bloquea lecturas nuevas mientras se cambian ubicaciones.
+- **`--recover`:** reanuda una publicación interrumpida.
 
 ### 3.9. Corte inicial/incremental, idempotencia, orden, fallas y política de aislamiento
 
-La ventana `(from_cambio_seq, cutoff_seq]` con `LOCK TABLE cita IN SHARE MODE` evita huecos por commits tardíos y empates de timestamp. `extraction` y `warehouse` son puntos de control independientes; repetir un lote es idempotente y un corte obsoleto se descarta sin revertir el estado publicado. En Apache Superset, `analytics/superset/bootstrap_superset.py` aprovisiona automáticamente el dashboard `medicitas-olap`, los roles mínimos `Clinica_1`..`Clinica_6` (sin SQL Lab ni permisos de edición), cuentas locales `clinica1`..`clinica6`, reglas RLS `id_clinica = <id>` sobre `v_citas`, `DASHBOARD_RBAC = True` y `NullCache` + `Cache-Control: no-store`.
+- **Ventana incremental:** `(from_cambio_seq, cutoff_seq]` con `LOCK TABLE cita IN SHARE MODE`; evita huecos por commits tardíos y empates de timestamp.
+- **Puntos de control:** `extraction` y `warehouse`, independientes; repetir un lote es idempotente y un corte obsoleto se descarta sin revertir el estado publicado.
+- **Apache Superset:** `analytics/superset/bootstrap_superset.py` aprovisiona automáticamente:
+  - Dashboard `medicitas-olap`.
+  - Roles mínimos de `Clinica_1` a `Clinica_6` (sin SQL Lab ni permisos de edición).
+  - Cuentas locales de `clinica1` a `clinica6`.
+  - Reglas RLS `id_clinica = <id>` sobre `v_citas`.
+  - `DASHBOARD_RBAC = True` y `NullCache` con `Cache-Control: no-store`.
 
-### 3.10. Matriz requisito–prueba–evidencia
+### 3.10. Matriz requisito, prueba y evidencia
 
-La trazabilidad completa de Etapa 1 (`RF1`–`RF21`, `I1`–`I8`) y Etapa 2 (`E2-1`–`E2-12`, `CA1`–`CA8`, `R7`) —incluyendo las **192 pruebas automatizadas** (`33` Etapa 1 + `159` Etapa 2), el conjunto pequeño de control y los comandos unificados (`./scripts/test.sh` y `medicitas-olap-tests`)— está en [`docs/INFORME_PRUEBAS.md`](docs/INFORME_PRUEBAS.md) y [`docs/PRUEBAS.md`](docs/PRUEBAS.md). Detalles específicos por etapa en [`docs/EXTRACCION_OLAP.md`](docs/EXTRACCION_OLAP.md), [`docs/WAREHOUSE_OLAP.md`](docs/WAREHOUSE_OLAP.md#verificación) y el recorrido operativo en [`scripts/olap-e2e.sh`](scripts/olap-e2e.sh).
+- **Etapa 1:** de `RF1` a `RF21` y de `I1` a `I8`; 33 pruebas automatizadas.
+- **Etapa 2:** de `E2-1` a `E2-12`, de `CA1` a `CA8` y `R7`; 159 pruebas automatizadas.
+- **Total:** **192 pruebas automatizadas** (33 de Etapa 1 + 159 de Etapa 2), más el conjunto pequeño de control.
+- **Comandos unificados:** `./scripts/test.sh` y `medicitas-olap-tests`.
+- **Trazabilidad completa:** [`docs/INFORME_PRUEBAS.md`](docs/INFORME_PRUEBAS.md) y [`docs/PRUEBAS.md`](docs/PRUEBAS.md).
+- **Detalles por etapa:** [`docs/EXTRACCION_OLAP.md`](docs/EXTRACCION_OLAP.md) y [`docs/WAREHOUSE_OLAP.md`](docs/WAREHOUSE_OLAP.md#verificación).
+- **Recorrido operativo:** [`scripts/olap-e2e.sh`](scripts/olap-e2e.sh).
 
 ### 3.11. Informe de rendimiento: condiciones, datos, resultados y limitaciones
 
-El experimento reproducible de optimización medida (`E2-12` / `R6`) y su conjunto sintético parametrizable (volumen y semilla) viven en `analytics/benchmark/` (`generate_dataset.py`, `run_benchmark.py` y datos crudos en `results_e2_12.json`). El informe completo —con condiciones controladas, plan físico `EXPLAIN FORMATTED`, 5 ejecuciones alternadas por variante, verificación exacta de equivalencia y análisis de caché, calentamiento, dispersión y limitaciones— está en [`docs/RENDIMIENTO_OLAP.md`](docs/RENDIMIENTO_OLAP.md). Sobre 600 000 citas (12 particiones mensuales, semilla `20261205`), activar la poda estática de particiones por `mes_atencion` redujo la mediana de `489.21 ms` a `310.57 ms` (**1.58×**, `-36.52 %`) con resultados idénticos, y la optimización quedó aplicada en `analytics/sql/indicadores.sql` y `analytics/dags/medicitas_olap.py`.
+- **Experimento:** optimización medida reproducible (`E2-12` / `R6`), con conjunto sintético parametrizable (volumen y semilla).
+- **Ubicación:** `analytics/benchmark/` (`generate_dataset.py`, `run_benchmark.py` y datos crudos en `results_e2_12.json`).
+- **Condiciones del informe:** condiciones controladas, plan físico `EXPLAIN FORMATTED`, 5 ejecuciones alternadas por variante, verificación exacta de equivalencia y análisis de caché, calentamiento, dispersión y limitaciones. Detalles en [`docs/RENDIMIENTO_OLAP.md`](docs/RENDIMIENTO_OLAP.md).
+- **Datos:** 600 000 citas, 12 particiones mensuales, semilla `20261205`.
+- **Resultado:** activar la poda estática de particiones por `mes_atencion` redujo la mediana de `489.21 ms` a `310.57 ms` (**1.58×**, reducción del **36.52 %**), con resultados idénticos.
+- **Aplicación:** la optimización quedó en `analytics/sql/indicadores.sql` y `analytics/dags/medicitas_olap.py`.
 
 ---
 
