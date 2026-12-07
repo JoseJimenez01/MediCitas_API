@@ -1,6 +1,6 @@
 # AGENTS.md — MediCitas API
 
-ASP.NET Core 8 REST service with PostgreSQL, Redis and Keycloak, orchestrated by Docker Compose. Docs are in Spanish (`README.md`, `docs/DISENO.md`, `docs/INFORME_PRUEBAS.md`, `docs/OLAP.md`) and are the primary design reference.
+ASP.NET Core 8 REST service with PostgreSQL, Redis and Keycloak, orchestrated by Docker Compose. Docs are in Spanish (`README.md`, `docs/OLTP.md`, `docs/INFORME_PRUEBAS.md`, `docs/OLAP.md`) and are the primary design reference.
 
 ## Commands
 

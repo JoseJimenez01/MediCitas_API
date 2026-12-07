@@ -39,7 +39,7 @@ ordenan el arranque.
 
 **Versiones fijadas y recursos medidos de referencia:** PostgreSQL `16-alpine`, Redis `7.4-alpine`, Keycloak `26.0.8`, .NET `8.0`, Spark `3.5.10`, Hive Metastore `3.1.3`, Apache Superset `4.1.1` y Apache Airflow `3.4.0`. Validado en host Linux con `16 vCPU` y `15.32 GiB` de RAM (Spark local con `local[2]`).
 
-Documentación complementaria: [`docs/COMANDOS.md`](docs/COMANDOS.md) (comandos generales), [`docs/INFORME_PRUEBAS.md`](docs/INFORME_PRUEBAS.md) (informe único de pruebas y trazabilidad), [`docs/CONFIGURACION_Y_DESISIONES.md`](docs/CONFIGURACION_Y_DESISIONES.md) (configuración y decisiones generales), [`docs/DISENO.md`](docs/DISENO.md) (diseño de la base de datos) y [`docs/OLAP.md`](docs/OLAP.md) (documentación técnica de la Etapa 2 OLAP).
+Documentación complementaria: [`docs/COMANDOS.md`](docs/COMANDOS.md) (comandos generales), [`docs/INFORME_PRUEBAS.md`](docs/INFORME_PRUEBAS.md) (informe único de pruebas y trazabilidad), [`docs/CONFIGURACION_Y_DESISIONES.md`](docs/CONFIGURACION_Y_DESISIONES.md) (configuración y decisiones generales), [`docs/OLTP.md`](docs/OLTP.md) (diseño y contrato de la Etapa 1) y [`docs/OLAP.md`](docs/OLAP.md) (documentación técnica de la Etapa 2 OLAP).
 
 ---
 
@@ -81,7 +81,7 @@ Este único comando:
 
 La verificación de los servicios, la obtención de tokens, la ejecución de pruebas, la comprobación de la persistencia y el apagado del sistema están documentados en [`docs/COMANDOS.md`](docs/COMANDOS.md).
 
-También se incluye el script reproducible [`scripts/demo-ciclo-cita.sh`](scripts/demo-ciclo-cita.sh) y la colección de peticiones [`docs/medicitas.http`](docs/medicitas.http) para demostrar de punta a punta el ciclo de una cita (`RF7`–`RF11`, `RF17`, `RF19`, `I5`, `I8`).
+También se incluye el script reproducible [`scripts/demo-ciclo-cita.sh`](scripts/demo-ciclo-cita.sh) y la colección de peticiones [`docs/medicitas.http`](docs/medicitas.http) para demostrar de punta a punta el ciclo de una cita (`RF7`–`RF11`, `RF17`, `RF19`, `I5`, `I8`); los flujos se describen en [`docs/OLTP.md`](docs/OLTP.md#4-colección-de-peticiones-reproducible).
 
 ---
 
@@ -152,7 +152,7 @@ Todas las rutas bajo `/api` devuelven `401 Unauthorized` si falta el token o es 
 
 ### 2.2 Diseño de la base de datos
 
-El diseño está en PostgreSQL 15+ y se instala con `001-schema.sql` junto con los datos semilla en `002-seed.sql`. El detalle del diccionario de datos y planes de ejecución está en [`docs/DISENO.md`](docs/DISENO.md).
+El diseño está en PostgreSQL 15+ y se instala con `001-schema.sql` junto con los datos semilla en `002-seed.sql`. El detalle del diccionario de datos y planes de ejecución está en [`docs/OLTP.md`](docs/OLTP.md#5-diseño-de-la-base-de-datos).
 
 **Diseño de la base de datos**
 
@@ -187,7 +187,7 @@ El módulo adicional implementado es el Row-Level Security:
 
 **Trade-off del multi-tenancy y el RLS**
 
-Frente al esquema por tenant, la columna discriminadora mantiene un único esquema `public` (migraciones simples y catálogo constante, sin importar cuántas clínicas existan), pero deja el aislamiento en manos de que cada consulta incluya `WHERE id_clinica = ...`. El RLS elimina ese riesgo al forzar el filtrado en el propio motor con `FORCE ROW LEVEL SECURITY`, a cambio de dos costos: la desnormalización deliberada de repetir `id_clinica` en las tablas hijas (rompe la 3FN, pero permite PK/FK compuestas e indexar por tenant) y la obligación de fijar el contexto en cada transacción (`SET LOCAL ROLE` + `set_config('app.id_clinica', ...)`), ya que sin él no se ve ni se escribe ninguna fila. Según la medición de [`docs/DISENO.md`](docs/DISENO.md#3-multi-tenancy-y-módulo-adicional-rls) sobre 55.943 citas, no hay sobrecosto apreciable: la política usa el mismo índice `ix_cita_agenda_clinica` y los mismos 100 buffers (0.111 ms con RLS frente a 0.394 ms sin él), porque `app_id_clinica()` es `STABLE` y se evalúa una sola vez por consulta.
+Frente al esquema por tenant, la columna discriminadora mantiene un único esquema `public` (migraciones simples y catálogo constante, sin importar cuántas clínicas existan), pero deja el aislamiento en manos de que cada consulta incluya `WHERE id_clinica = ...`. El RLS elimina ese riesgo al forzar el filtrado en el propio motor con `FORCE ROW LEVEL SECURITY`, a cambio de dos costos: la desnormalización deliberada de repetir `id_clinica` en las tablas hijas (rompe la 3FN, pero permite PK/FK compuestas e indexar por tenant) y la obligación de fijar el contexto en cada transacción (`SET LOCAL ROLE` + `set_config('app.id_clinica', ...)`), ya que sin él no se ve ni se escribe ninguna fila. Según la medición de [`docs/OLTP.md`](docs/OLTP.md#53-multi-tenancy-y-row-level-security) sobre 55.943 citas, no hay sobrecosto apreciable: la política usa el mismo índice `ix_cita_agenda_clinica` y los mismos 100 buffers (0.111 ms con RLS frente a 0.394 ms sin él), porque `app_id_clinica()` es `STABLE` y se evalúa una sola vez por consulta.
 
 ---
 
@@ -199,31 +199,117 @@ Esta sección presenta de forma resumida el informe de pruebas del servicio: las
 
 ## 3. Parte OLAP
 
-Todo el stack analítico está centralizado en [`analytics/`](analytics/). La guía
-canónica y única es [`docs/OLAP.md`](docs/OLAP.md); la trazabilidad de pruebas está en
-[`docs/INFORME_PRUEBAS.md`](docs/INFORME_PRUEBAS.md).
+Todo el stack analítico está centralizado en [`analytics/`](analytics/README.md).
+La guía canónica es [`docs/OLAP.md`](docs/OLAP.md); el detalle por etapa está en
+[`docs/EXTRACCION_OLAP.md`](docs/EXTRACCION_OLAP.md),
+[`docs/WAREHOUSE_OLAP.md`](docs/WAREHOUSE_OLAP.md) y
+[`docs/ANALITICA.md`](docs/ANALITICA.md).
 
-- **Arquitectura y flujo:** PostgreSQL → vistas sin PII → DAG `medicitas_olap`
-  (`extraer → validar → transformar_spark → cargar → verificar`) → Parquet/Hive →
-  Spark SQL → Superset. El dibujo editable está en
-  [`diagramas/etapa2-arquitectura.excalidraw`](diagramas/etapa2-arquitectura.excalidraw).
-- **Contrato de datos:** cuatro Parquet con esquema Arrow `1.0.0`, `_MANIFEST.json` con
-  SHA-256, ventana `(from_cambio_seq, cutoff_seq]` y puntos de control independientes.
-- **Modelo dimensional:** `fact_cita` particionada por `mes_atencion`; `dim_clinica`,
-  `dim_profesional` con SCD tipo 2, `dim_servicio`, `dim_fecha`; vistas `v_citas` y
-  `v_ultima_carga`.
-- **Indicadores:** citas por estado, ausentismo, cancelación y anticipación, con
-  `analytics/sql/indicadores.sql` y el dashboard `medicitas-olap` en Superset, con roles
-  por clínica, RLS, RBAC y sin caché.
-- **Ejecución:** `docker compose up -d --build`; el DAG admite `@hourly`, disparo manual y
-  reproceso por `conf`; la CLI con `--profile olap` queda para backfill y `--recover`.
-- **Optimización medida:** poda estática por `mes_atencion`, de `489.21 ms` a `310.57 ms`
-  de mediana (**1.58×**, −36.52 %) sobre 600 000 citas, con resultados idénticos.
-- **Pruebas:** 159 pruebas OLAP dentro de las **192** totales del proyecto; matriz y
-  criterios `R1`–`R9` en [`docs/INFORME_PRUEBAS.md`](docs/INFORME_PRUEBAS.md).
+### 3.1. Diagrama de arquitectura (OLAP)
 
-El detalle de cada punto está en [`docs/OLAP.md`](docs/OLAP.md) y el recorrido operativo en
-[`scripts/olap-e2e.sh`](scripts/olap-e2e.sh) (advierte: modifica el OLTP de prueba).
+```text
+OLTP PostgreSQL (bd)
+  └─ vistas sin PII + cambio_seq ──> olap-extractor ──> olap_data/raw/<batch>/
+                                                    └─> state/watermarks.json
+                                          │ (DAG medicitas_olap)
+                                          ▼
+                             Spark: validación y transformación
+                                          ▼
+                    publicación atómica (publishing.json + queries.lock)
+                                          ▼
+                       Spark SQL / Hive (medicitas_olap) ──> Superset
+```
+
+El DAG `analytics/dags/medicitas_olap.py` encadena las cinco fases. La CLI con
+`--profile olap` sigue disponible para extracciones manuales, backfill y `--recover`,
+pero la ruta normal es el DAG (ver [`docs/OLAP.md`](docs/OLAP.md)).
+
+### 3.2. Esquemas de extracción
+
+Cuatro Parquet (`citas`, `clinicas`, `servicios`, `profesionales`) con esquema Arrow
+explícito `1.0.0`, `_MANIFEST.json` con SHA-256 y conteos, y cero columnas PII.
+Definidos en `analytics/pipelines/extract/schemas.py`.
+
+### 3.3. Modelo dimensional, SCD tipo 2 y su diccionario
+
+- **Tabla de hechos:** `fact_cita`.
+- **Dimensiones:** `dim_clinica`, `dim_profesional`, `dim_servicio` y `dim_fecha`.
+- **`dim_profesional` (SCD tipo 2):**
+  - Clave sustituta: `P:<clinica>:<prof>:v<version_dim>`.
+  - Intervalos semiabiertos `[vigente_desde, vigente_hasta)` sin solapes.
+  - Asociación histórica por `creada_utc`, con límite de correcciones retroactivas documentado.
+- **Vistas:** `v_citas` y `v_ultima_carga`.
+- **Diccionario completo:** [`docs/WAREHOUSE_OLAP.md`](docs/WAREHOUSE_OLAP.md#modelo-dimensional).
+
+### 3.4. Descripción del DAG
+
+- **Motor:** Airflow 3.4 en modo `standalone`, con `analytics/dags` montado como `/opt/airflow/dags`.
+- **Tareas (5):** `extraer`, `validar`, `transformar_spark`, `cargar` y `verificar`, con reintentos.
+- **Parámetros por `conf`:** `batch_id`, `modo` y periodo.
+- **Programación:** `@hourly`, con `catchup=False` y `max_active_runs=1` para no competir por `olap_data`.
+- **Registro por ejecución:** conteos, tiempos, indicadores y estado en `analytics/metrics/dag_runs.jsonl`.
+
+### 3.5. Fórmulas de indicadores
+
+- **Citas por estado y periodo.**
+- **Ausentismo:** `100 × ausentes / (atendidas + ausentes)`.
+- **Cancelación:** `100 × canceladas / (reservadas + atendidas + ausentes + canceladas)`.
+- **Anticipación:** en horas.
+- **SQL:** `analytics/sql/indicadores.sql`.
+
+### 3.6. Justificación de las decisiones
+
+- Metastore Derby embebido (sin segundo PostgreSQL).
+- Metadatos de Superset en SQLite.
+- Spark 3.5.10 como único motor de consulta.
+- Gate de Thrift y configuración de Superset integrados en el Compose base.
+- La API ya no depende de los servicios analíticos.
+- Detalles en [`docs/ANALITICA.md`](docs/ANALITICA.md).
+
+### 3.7. Particionamiento y ubicaciones Parquet
+
+- **Partición:** `fact_cita` por `mes_atencion` (calendario local de la clínica).
+- **Publicación:** cada generación nueva se escribe en `analytics/warehouse/` (`/opt/warehouse`) y cambia la ubicación de la tabla en el catálogo.
+
+### 3.8. Validaciones de integridad y protocolo de publicación y recuperación
+
+- **Validación previa:** hashes, esquemas, conteos, nulos, claves duplicadas y foreign keys antes de publicar.
+- **Filas rechazadas:** se conservan en `/opt/warehouse/rejects/<lote>/` con regla y motivo.
+- **Dimensiones no disponibles:** una cita cuya clínica, profesional o servicio no exista en el corte se cuarentena con la regla `fk_*`; no se inventa una clave sustituta ni se publica un hecho huérfano.
+- **Registro por ejecución:** cantidades leídas, válidas, rechazadas y aplicadas.
+- **`publishing.json`:** progreso por partición.
+- **`queries.lock`:** bloquea lecturas nuevas mientras se cambian ubicaciones.
+- **`--recover`:** reanuda una publicación interrumpida.
+
+### 3.9. Corte inicial/incremental, idempotencia, orden, fallas y política de aislamiento
+
+- **Ventana incremental:** `(from_cambio_seq, cutoff_seq]` con `LOCK TABLE cita IN SHARE MODE`; evita huecos por commits tardíos y empates de timestamp.
+- **Puntos de control:** `extraction` y `warehouse`, independientes; repetir un lote es idempotente y un corte obsoleto se descarta sin revertir el estado publicado.
+- **Apache Superset:** `analytics/superset/bootstrap_superset.py` aprovisiona automáticamente:
+  - Dashboard `medicitas-olap`.
+  - Roles mínimos de `Clinica_1` a `Clinica_6` (sin SQL Lab ni permisos de edición).
+  - Cuentas locales de `clinica1` a `clinica6`.
+  - Reglas RLS `id_clinica = <id>` sobre `v_citas`.
+  - `DASHBOARD_RBAC = True` y `NullCache` con `Cache-Control: no-store`.
+
+### 3.10. Matriz requisito, prueba y evidencia
+
+- **Etapa 1:** de `RF1` a `RF21` y de `I1` a `I8`; 33 pruebas automatizadas.
+- **Etapa 2:** de `E2-1` a `E2-12`, de `CA1` a `CA8` y `R7`; 159 pruebas automatizadas.
+- **Total:** **192 pruebas automatizadas** (33 de Etapa 1 + 159 de Etapa 2), más el conjunto pequeño de control.
+- **Comandos unificados:** `./scripts/test.sh` y `medicitas-olap-tests`.
+- **Trazabilidad completa:** [`docs/INFORME_PRUEBAS.md`](docs/INFORME_PRUEBAS.md) y [`docs/PRUEBAS.md`](docs/PRUEBAS.md).
+- **Detalles por etapa:** [`docs/EXTRACCION_OLAP.md`](docs/EXTRACCION_OLAP.md) y [`docs/WAREHOUSE_OLAP.md`](docs/WAREHOUSE_OLAP.md#verificación).
+- **Recorrido operativo:** [`scripts/olap-e2e.sh`](scripts/olap-e2e.sh).
+
+### 3.11. Informe de rendimiento: condiciones, datos, resultados y limitaciones
+
+- **Experimento:** optimización medida reproducible (`E2-12` / `R6`), con conjunto sintético parametrizable (volumen y semilla).
+- **Ubicación:** `analytics/benchmark/` (`generate_dataset.py`, `run_benchmark.py` y datos crudos en `results_e2_12.json`).
+- **Condiciones del informe:** condiciones controladas, plan físico `EXPLAIN FORMATTED`, 5 ejecuciones alternadas por variante, verificación exacta de equivalencia y análisis de caché, calentamiento, dispersión y limitaciones. Detalles en [`docs/RENDIMIENTO_OLAP.md`](docs/RENDIMIENTO_OLAP.md).
+- **Datos:** 600 000 citas, 12 particiones mensuales, semilla `20261205`.
+- **Resultado:** activar la poda estática de particiones por `mes_atencion` redujo la mediana de `489.21 ms` a `310.57 ms` (**1.58×**, reducción del **36.52 %**), con resultados idénticos.
+- **Aplicación:** la optimización quedó en `analytics/sql/indicadores.sql` y `analytics/dags/medicitas_olap.py`.
 
 ---
 
@@ -264,7 +350,7 @@ El detalle de cada punto está en [`docs/OLAP.md`](docs/OLAP.md) y el recorrido 
 │   ├── imgs/                               # diagrama de la base de datos
 │   ├── COMANDOS.md                         # arranque, verificación, pruebas, persistencia y apagado
 │   ├── CONFIGURACION_Y_DESISIONES.md       # entorno, autenticación y decisiones Docker/Compose
-│   ├── DISENO.md                           # diseño del modelo, multi-tenancy, RLS, caché e índices
+│   ├── OLTP.md                             # contrato y diseño de la Etapa 1: RLS, GiST, caché e índices
 │   ├── INFORME_PRUEBAS.md                  # informe único de pruebas: RF, I, E2, CA y R
 │   ├── medicitas.http                      # colección de peticiones de la API
 │   └── OLAP.md                             # documento técnico canónico de la Etapa 2 OLAP

@@ -70,7 +70,7 @@ curl -s -o /dev/null -w "%{http_code}\n" \
   -H "Authorization: Bearer $TOKEN" http://localhost:8080/api/auditoria
 ```
 
-También se incluye el script reproducible [`scripts/demo-ciclo-cita.sh`](../scripts/demo-ciclo-cita.sh) y la colección de peticiones [`docs/medicitas.http`](medicitas.http) para demostrar de punta a punta el ciclo de una cita (`RF7`–`RF11`, `RF17`, `RF19`, `I5`, `I8`).
+También se incluye el script reproducible [`scripts/demo-ciclo-cita.sh`](../scripts/demo-ciclo-cita.sh) y la colección de peticiones [`docs/medicitas.http`](medicitas.http) para demostrar de punta a punta el ciclo de una cita (`RF7`–`RF11`, `RF17`, `RF19`, `I5`, `I8`). Los flujos se describen en [`docs/OLTP.md`](OLTP.md#4-colección-de-peticiones-reproducible).
 
 ---
 

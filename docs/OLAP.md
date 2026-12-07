@@ -31,7 +31,7 @@ El pipeline transforma los datos transaccionales de la API (`bd`, PostgreSQL) en
 
 **Incluido en este documento:** arquitectura y flujo, versiones y servicios, contratos de lotes y esquemas, transformación PySpark, orquestación, modelo dimensional, SCD tipo 2, publicación, indicadores, aislamiento, ejecución, optimización medida, operación y decisiones de diseño.
 
-**No incluido:** contrato de rutas HTTP, diseño OLTP y RLS del servicio (en [`README.md`](../README.md) y [`docs/DISENO.md`](DISENO.md)); configuración general y decisiones de contenerización de la API (en [`docs/CONFIGURACION_Y_DESISIONES.md`](CONFIGURACION_Y_DESISIONES.md)); comandos generales de arranque/verificación de la Etapa 1 (en [`docs/COMANDOS.md`](COMANDOS.md)); y la matriz requisito–prueba–evidencia (en [`docs/INFORME_PRUEBAS.md`](INFORME_PRUEBAS.md)).
+**No incluido:** contrato de rutas HTTP, diseño OLTP y RLS del servicio (en [`docs/OLTP.md`](OLTP.md)); configuración general y decisiones de contenerización de la API (en [`docs/CONFIGURACION_Y_DESISIONES.md`](CONFIGURACION_Y_DESISIONES.md)); comandos generales de arranque/verificación de la Etapa 1 (en [`docs/COMANDOS.md`](COMANDOS.md)); y la matriz requisito–prueba–evidencia (en [`docs/INFORME_PRUEBAS.md`](INFORME_PRUEBAS.md)).
 
 ---
 
