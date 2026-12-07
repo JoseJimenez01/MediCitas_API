@@ -193,7 +193,7 @@ Frente al esquema por tenant, la columna discriminadora mantiene un único esque
 
 ### 2.3 Informe de pruebas
 
-Esta sección presenta de forma resumida el informe de pruebas del servicio: las **33 pruebas automatizadas** y su trazabilidad a los requisitos funcionales (`RF1`–`RF21`) y a los invariantes (`I1`–`I8`). El detalle completo está en [`docs/INFORME_PRUEBAS.md`](docs/INFORME_PRUEBAS.md) y el informe original en [`docs/PRUEBAS.md`](docs/PRUEBAS.md).
+Esta sección presenta de forma resumida el informe de pruebas del servicio: las **33 pruebas automatizadas** y su trazabilidad a los requisitos funcionales (`RF1`–`RF21`) y a los invariantes (`I1`–`I8`). El detalle completo, incluida la trazabilidad de la Etapa 2, está en [`docs/INFORME_PRUEBAS.md`](docs/INFORME_PRUEBAS.md).
 
 ---
 
@@ -298,7 +298,7 @@ Definidos en `analytics/pipelines/extract/schemas.py`.
 - **Etapa 2:** de `E2-1` a `E2-12`, de `CA1` a `CA8` y `R7`; 159 pruebas automatizadas.
 - **Total:** **192 pruebas automatizadas** (33 de Etapa 1 + 159 de Etapa 2), más el conjunto pequeño de control.
 - **Comandos unificados:** `./scripts/test.sh` y `medicitas-olap-tests`.
-- **Trazabilidad completa:** [`docs/INFORME_PRUEBAS.md`](docs/INFORME_PRUEBAS.md) y [`docs/PRUEBAS.md`](docs/PRUEBAS.md).
+- **Trazabilidad completa:** [`docs/INFORME_PRUEBAS.md`](docs/INFORME_PRUEBAS.md).
 - **Detalles por etapa:** [`docs/EXTRACCION_OLAP.md`](docs/EXTRACCION_OLAP.md) y [`docs/WAREHOUSE_OLAP.md`](docs/WAREHOUSE_OLAP.md#verificación).
 - **Recorrido operativo:** [`scripts/olap-e2e.sh`](scripts/olap-e2e.sh).
 
@@ -357,7 +357,6 @@ Definidos en `analytics/pipelines/extract/schemas.py`.
 │   ├── INFORME_PRUEBAS.md                  # trazabilidad completa Etapa 1 + Etapa 2 y conjunto de control
 │   ├── medicitas.http                      # colección de peticiones de la API
 │   ├── OLAP.md                             # punto de entrada del pipeline analítico
-│   ├── PRUEBAS.md                          # informe de pruebas automatizadas (192 pruebas)
 │   ├── RENDIMIENTO_OLAP.md                 # informe de optimización medida (E2-12 / R6)
 │   └── WAREHOUSE_OLAP.md                   # modelo dimensional, SCD tipo 2, Superset y recuperación
 ├── k8s/
@@ -427,3 +426,9 @@ Se utilizó inteligencia artificial como apoyo puntual para desarrollar y revisa
 - **Etapa 1**: estudio de términos técnicos, explicación de uso de tecnologías, solución de errores, consulta de documentación, generar schema sql y generación de data de prueba de la base de datos.
 - **Etapa 2**: reorganización de la documentación siguiendo las recomendaciones, reorganización de los módulos de la fase 2 ya que se estaba subiendo todo en partes diferentes, se comprobó parcialmente que la generación de código fuese algo que realmente es algo que se implemente de esa forma,
 verificación de que no existan inconsistencias en el proyecto, verificación de información basura que pueda entorpecer su verdadero funcionamiento.
+
+---
+
+## 6. Repositorio
+
+https://github.com/JoseJimenez01/MediCitas_API.git

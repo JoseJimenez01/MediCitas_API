@@ -1,14 +1,14 @@
 # AGENTS.md — MediCitas API
 
-ASP.NET Core 8 REST service with PostgreSQL, Redis and Keycloak, orchestrated by Docker Compose. Docs are in Spanish (`README.md`, `docs/DISENO.md`, `docs/PRUEBAS.md`) and are the primary design reference.
+ASP.NET Core 8 REST service with PostgreSQL, Redis and Keycloak, orchestrated by Docker Compose. Docs are in Spanish (`README.md`, `docs/DISENO.md`, `docs/INFORME_PRUEBAS.md`, `docs/OLAP.md`) and are the primary design reference.
 
 ## Commands
 
 - Run `cp .env.example .env` before any compose command: `${VAR:?}` placeholders (`APP_DB_PASSWORD`, `K6_WRITER/READER_PASSWORD`, `MED_ADMIN_CLIENT_SECRET`, etc.) make compose fail without it. `.env` and `k8s/overlays/local/secrets.env` are gitignored.
 - Start the stack: `docker compose up -d --build`. Verify with `docker compose ps`, `curl localhost:8080/health` (liveness, no DB) and `/ready` (DB + Redis; 503 if unavailable).
-- Run **all tests**: `./scripts/test.sh` or `powershell -File scripts/test.ps1`. It starts the base services first, runs the initial OLAP DAG load, then waits for Superset and runs `docker compose -f docker-compose.yml -f docker-compose.tests.yml --profile tests run --build --rm tests` and `olap-tests`. The `tests` and `olap-tests` services are profile-gated and defined in the second compose file; the bare `docker compose run --rm tests` in `docs/PRUEBAS.md` is incomplete.
+- Run **all tests**: `./scripts/test.sh` or `powershell -File scripts/test.ps1`. It starts the base services first, runs the initial OLAP DAG load, then waits for Superset and runs `docker compose -f docker-compose.yml -f docker-compose.tests.yml --profile tests run --build --rm tests` and `olap-tests`. The `tests` and `olap-tests` services are profile-gated and defined in the second compose file; the bare `docker compose run --rm tests` is incomplete.
 - With .NET 8 locally: `dotnet test Project_MediCitas_API.Tests/Project_MediCitas_API.Tests.csproj` (integration tests need the stack up). Unit-only: `--filter "FullyQualifiedName~Unit"`. Single test: `--filter "FullyQualifiedName~RF17_RolInadecuado..."`. Integration tests share the xUnit collection `Medical` with `DisableParallelization = true` — do not assume they can run in parallel.
-- No CI workflows, linter, formatter or `opencode.json` exist here; don't invent ones. `docs/PRUEBAS.md` maps tests to RF1–RF21 / I1–I8; update it when adding tests.
+- No CI workflows, linter, formatter or `opencode.json` exist here; don't invent ones. `docs/INFORME_PRUEBAS.md` maps tests to RF1–RF21 / I1–I8 and E2-1–E2-12 / CA1–CA8 / R7; update it when adding tests.
 
 ## Structure and non-obvious wiring
 

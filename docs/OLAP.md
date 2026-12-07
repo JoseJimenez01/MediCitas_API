@@ -133,7 +133,7 @@ docker build -f analytics/images/airflow/Dockerfile --target olap-tests -t medic
 docker compose -f docker-compose.yml -f docker-compose.tests.yml --profile tests run --build --rm olap-tests
 ```
 
-La matriz requisito–prueba–evidencia completa está en [`docs/INFORME_PRUEBAS.md`](INFORME_PRUEBAS.md) y [`docs/PRUEBAS.md`](PRUEBAS.md).
+La matriz requisito–prueba–evidencia completa está en [`docs/INFORME_PRUEBAS.md`](INFORME_PRUEBAS.md).
 
 ## 7. Referencias
 

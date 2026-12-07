@@ -141,7 +141,7 @@ tail -n 5 analytics/metrics/dag_runs.jsonl
 ./scripts/verify-persistence.sh
 ```
 
-La matriz completa requisito–prueba–evidencia está en [`docs/INFORME_PRUEBAS.md`](INFORME_PRUEBAS.md) y [`docs/PRUEBAS.md`](PRUEBAS.md).
+La matriz completa requisito–prueba–evidencia está en [`docs/INFORME_PRUEBAS.md`](INFORME_PRUEBAS.md).
 
 ---
 
