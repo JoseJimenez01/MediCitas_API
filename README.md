@@ -342,6 +342,7 @@ Definidos en `analytics/pipelines/extract/schemas.py`.
 │   ├── ANALITICA.md                        # stack analítico: Spark, Hive, Superset y Airflow
 │   ├── COMANDOS.md                         # arranque, verificación, pruebas, persistencia y apagado
 │   ├── CONFIGURACION_Y_DESISIONES.md       # entorno, autenticación y decisiones Docker/Compose
+│   ├── DAG_OLAP.md                         # informe del DAG
 │   ├── DISENO.md                           # diseño del modelo, multi-tenancy, RLS, caché e índices
 │   ├── EXTRACCION_OLAP.md                  # extracción, selección incremental y lotes recuperables
 │   ├── INFORME_PRUEBAS.md                  # trazabilidad completa Etapa 1 + Etapa 2 y conjunto de control

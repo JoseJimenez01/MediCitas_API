@@ -134,6 +134,7 @@ La matriz requisito–prueba–evidencia completa está en [`docs/INFORME_PRUEBA
 
 ## 7. Referencias
 
+- [Informe detallado del DAG](DAG_OLAP.md)
 - [Extracción y esquemas](EXTRACCION_OLAP.md)
 - [Warehouse, SCD tipo 2, Superset y recuperación](WAREHOUSE_OLAP.md)
 - [Informe de optimización medida (E2-12)](RENDIMIENTO_OLAP.md)
