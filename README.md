@@ -48,8 +48,10 @@ Documentación complementaria: [`docs/COMANDOS.md`](docs/COMANDOS.md) (comandos)
 ### 1.1 Requisitos previos
 
 - **Docker** con el plugin **Docker Compose** (v2).
-- Ningún otro requisito para el arranque: la imagen del servicio se construye desde el
-  repositorio y las imágenes oficiales (`postgres`, `redis`, `keycloak`) se descargan solas.
+- Ningún otro requisito para el arranque: las imágenes propias (API, `superset`, `airflow` y
+  `olap-extractor`) se construyen desde sus Dockerfiles del repositorio, y el resto son imágenes
+  oficiales (`postgres`, `redis`, `quay.io/keycloak/keycloak`, `apache/spark` y `apache/hive`) que
+  se descargan automáticamente.
 - Para **correr las pruebas** se puede usar directamente la etapa `tests` del `Dockerfile` o el **.NET SDK 8** local ([`docs/COMANDOS.md`](docs/COMANDOS.md)).
 
 ---
@@ -84,6 +86,9 @@ También se incluye el script reproducible [`scripts/demo-ciclo-cita.sh`](script
 ---
 
 ## 2. Parte OLTP
+
+Esta parte describe el servicio transaccional: el contrato de rutas HTTP, el diseño de la base de
+datos (multi-tenancy con columna discriminadora y RLS) y el informe de pruebas automatizadas.
 
 ### 2.1 Contrato de rutas
 
@@ -179,6 +184,10 @@ El módulo adicional implementado es el Row-Level Security:
 - Todas las tablas con `id_clinica` (más `usuario` y `clinica`) tienen RLS activado y forzado, con una política que exige `id_clinica = app_id_clinica()` al leer y al escribir. Sin contexto definido no se ve ni se escribe ninguna fila.
 - Se definen roles de base de datos con menor privilegio alineados a la matriz (`app_plataforma`, `app_admin_clinica`, `app_recepcion`, `app_profesional`, agrupados en `app_medicitas`).
 - La bitácora `registro_auditoria` solo admite `INSERT` y `SELECT`.
+
+**Trade-off del multi-tenancy y el RLS**
+
+Frente al esquema por tenant, la columna discriminadora mantiene un único esquema `public` (migraciones simples y catálogo constante, sin importar cuántas clínicas existan), pero deja el aislamiento en manos de que cada consulta incluya `WHERE id_clinica = ...`. El RLS elimina ese riesgo al forzar el filtrado en el propio motor con `FORCE ROW LEVEL SECURITY`, a cambio de dos costos: la desnormalización deliberada de repetir `id_clinica` en las tablas hijas (rompe la 3FN, pero permite PK/FK compuestas e indexar por tenant) y la obligación de fijar el contexto en cada transacción (`SET LOCAL ROLE` + `set_config('app.id_clinica', ...)`), ya que sin él no se ve ni se escribe ninguna fila. Según la medición de [`docs/DISENO.md`](docs/DISENO.md#3-multi-tenancy-y-módulo-adicional-rls) sobre 55.943 citas, no hay sobrecosto apreciable: la política usa el mismo índice `ix_cita_agenda_clinica` y los mismos 100 buffers (0.111 ms con RLS frente a 0.394 ms sin él), porque `app_id_clinica()` es `STABLE` y se evalúa una sola vez por consulta.
 
 ---
 
