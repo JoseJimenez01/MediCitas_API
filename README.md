@@ -199,11 +199,8 @@ Esta sección presenta de forma resumida el informe de pruebas del servicio: las
 
 ## 3. Parte OLAP
 
-Todo el stack analítico está centralizado en [`analytics/`](analytics/README.md).
-La guía canónica es [`docs/OLAP.md`](docs/OLAP.md); el detalle por etapa está en
-[`docs/EXTRACCION_OLAP.md`](docs/EXTRACCION_OLAP.md),
-[`docs/WAREHOUSE_OLAP.md`](docs/WAREHOUSE_OLAP.md) y
-[`docs/ANALITICA.md`](docs/ANALITICA.md).
+Todo el stack analítico está centralizado en [`analytics/`](analytics/).
+La guía canónica y detallada por etapas es [`docs/OLAP.md`](docs/OLAP.md).
 
 ### 3.1. Diagrama de arquitectura (OLAP)
 
@@ -239,7 +236,7 @@ Definidos en `analytics/pipelines/extract/schemas.py`.
   - Intervalos semiabiertos `[vigente_desde, vigente_hasta)` sin solapes.
   - Asociación histórica por `creada_utc`, con límite de correcciones retroactivas documentado.
 - **Vistas:** `v_citas` y `v_ultima_carga`.
-- **Diccionario completo:** [`docs/WAREHOUSE_OLAP.md`](docs/WAREHOUSE_OLAP.md#modelo-dimensional).
+- **Diccionario completo:** [`docs/OLAP.md`](docs/OLAP.md#10-modelo-dimensional-y-scd-tipo-2-e2-7-y-r7).
 
 ### 3.4. Descripción del DAG
 
@@ -264,7 +261,7 @@ Definidos en `analytics/pipelines/extract/schemas.py`.
 - Spark 3.5.10 como único motor de consulta.
 - Gate de Thrift y configuración de Superset integrados en el Compose base.
 - La API ya no depende de los servicios analíticos.
-- Detalles en [`docs/ANALITICA.md`](docs/ANALITICA.md).
+- Detalles en [`docs/OLAP.md`](docs/OLAP.md#18-decisiones-de-diseño-y-referencias).
 
 ### 3.7. Particionamiento y ubicaciones Parquet
 
@@ -298,15 +295,15 @@ Definidos en `analytics/pipelines/extract/schemas.py`.
 - **Etapa 2:** de `E2-1` a `E2-12`, de `CA1` a `CA8` y `R7`; 159 pruebas automatizadas.
 - **Total:** **192 pruebas automatizadas** (33 de Etapa 1 + 159 de Etapa 2), más el conjunto pequeño de control.
 - **Comandos unificados:** `./scripts/test.sh` y `medicitas-olap-tests`.
-- **Trazabilidad completa:** [`docs/INFORME_PRUEBAS.md`](docs/INFORME_PRUEBAS.md) y [`docs/PRUEBAS.md`](docs/PRUEBAS.md).
-- **Detalles por etapa:** [`docs/EXTRACCION_OLAP.md`](docs/EXTRACCION_OLAP.md) y [`docs/WAREHOUSE_OLAP.md`](docs/WAREHOUSE_OLAP.md#verificación).
+- **Trazabilidad completa:** [`docs/INFORME_PRUEBAS.md`](docs/INFORME_PRUEBAS.md).
+- **Detalles por etapa:** [`docs/OLAP.md`](docs/OLAP.md).
 - **Recorrido operativo:** [`scripts/olap-e2e.sh`](scripts/olap-e2e.sh).
 
 ### 3.11. Informe de rendimiento: condiciones, datos, resultados y limitaciones
 
 - **Experimento:** optimización medida reproducible (`E2-12` / `R6`), con conjunto sintético parametrizable (volumen y semilla).
 - **Ubicación:** `analytics/benchmark/` (`generate_dataset.py`, `run_benchmark.py` y datos crudos en `results_e2_12.json`).
-- **Condiciones del informe:** condiciones controladas, plan físico `EXPLAIN FORMATTED`, 5 ejecuciones alternadas por variante, verificación exacta de equivalencia y análisis de caché, calentamiento, dispersión y limitaciones. Detalles en [`docs/RENDIMIENTO_OLAP.md`](docs/RENDIMIENTO_OLAP.md).
+- **Condiciones del informe:** condiciones controladas, plan físico `EXPLAIN FORMATTED`, 5 ejecuciones alternadas por variante, verificación exacta de equivalencia y análisis de caché, calentamiento, dispersión y limitaciones. Detalles en [`docs/OLAP.md`](docs/OLAP.md#15-optimización-medida-e2-12-y-r6).
 - **Datos:** 600 000 citas, 12 particiones mensuales, semilla `20261205`.
 - **Resultado:** activar la poda estática de particiones por `mes_atencion` redujo la mediana de `489.21 ms` a `310.57 ms` (**1.58×**, reducción del **36.52 %**), con resultados idénticos.
 - **Aplicación:** la optimización quedó en `analytics/sql/indicadores.sql` y `analytics/dags/medicitas_olap.py`.
