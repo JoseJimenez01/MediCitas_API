@@ -47,7 +47,7 @@ Este informe recoge las **33 pruebas automatizadas** del proyecto y lo que verif
 
 ---
 
-## Cobertura OLAP añadida (**192 pruebas automatizadas totales**: 33 Etapa 1 + 159 Etapa 2)
+## 2.1. Cobertura OLAP añadida (**192 pruebas automatizadas totales**: 33 Etapa 1 + 159 Etapa 2)
 
 La Etapa 2 incorpora suites en `analytics/tests/` con trazabilidad completa `E2-1` a `E2-12`, `CA1` a `CA8` y `R7` (detalle adicional en [`docs/PRUEBAS.md`](PRUEBAS.md#4-etapa-olap-e2-1-a-e2-10) y [`docs/OLAP.md`](OLAP.md#6-pruebas)). Resumen de resultados verificados en este entorno:
 

@@ -1,6 +1,6 @@
 # Informe de Pruebas — MediCitas
 
-Resumen de las **33 pruebas automatizadas** en `Project_MediCitas_API.Tests` y su trazabilidad a los requisitos funcionales (`RF1`–`RF21`) e invariantes (`I1`–`I8`).
+Resumen de las **192 pruebas automatizadas** del proyecto: **33** de Etapa 1 en `Project_MediCitas_API.Tests` y **159** de Etapa 2 OLAP en `analytics/tests/`, con trazabilidad a los requisitos funcionales (`RF1`–`RF21`), invariantes (`I1`–`I8`) y requisitos `E2-1`–`E2-12` / `CA1`–`CA8` / `R7`.
 
 ---
 
@@ -9,13 +9,19 @@ Resumen de las **33 pruebas automatizadas** en `Project_MediCitas_API.Tests` y s
 Con la pila arriba (`docker compose up -d --build`):
 
 ```bash
-docker compose run --rm tests
+./scripts/test.sh
+# equivalente:
+# docker compose -f docker-compose.yml -f docker-compose.tests.yml --profile tests run --build --rm tests
+# y después la suite OLAP unificada:
+# docker compose -f docker-compose.yml -f docker-compose.tests.yml --profile tests run --build --rm olap-tests
 ```
 
-O construyendo y ejecutando la imagen de pruebas directamente:
+O construyendo y ejecutando las imágenes de pruebas directamente:
 
 ```bash
 docker build --target tests -t medicitas-tests . && docker run --rm --network host medicitas-tests
+docker build -f analytics/images/airflow/Dockerfile --target olap-tests -t medicitas-olap-tests . \
+  && docker run --rm --network host medicitas-olap-tests
 ```
 
 Resultado esperado:
