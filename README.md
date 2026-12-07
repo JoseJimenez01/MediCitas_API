@@ -346,8 +346,6 @@ Se utilizó inteligencia artificial como apoyo puntual para desarrollar y revisa
 
 ### [José Jiménez](https://github.com/JoseJimenez01)
 
-- Refrescar términos, explicación del funcionamiento de algunas cosas(tecnologías, conexión entre componentes, etc).
-- Solución de errores ya que es mucho más rápido solucionarlos en la gran mayoría de los casos.
-- Consultar la documentación rápidamente en busca de buenas prácticas de uso de cierta tecnología.
-- Para generar el schema de la BD con las indicaciones de buenas prácticas de programación y con el schema indicado.
-- Para generar los datos de prueba que poblarán la base de datos y que funcionarán para la próxima etapa del proyecto.
+- **Etapa 1**: estudio de términos técnicos, explicación de uso de tecnologías, solución de errores, consulta de documentación, generar schema sql y generación de data de prueba de la base de datos.
+- **Etapa 2**: reorganización de la documentación siguiendo las recomendaciones, reorganización de los módulos de la fase 2 ya que se estaba subiendo todo en partes diferentes, se comprobó parcialmente que la generación de código fuese algo que realmente es algo que se implemente de esa forma,
+verificación de que no existan inconsistencias en el proyecto, verificación de información basura que pueda entorpecer su verdadero funcionamiento.
